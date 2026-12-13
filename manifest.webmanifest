@@ -1,0 +1,13 @@
+{
+  "name": "Deep Rut",
+  "short_name": "Deep Rut",
+  "description": "3D off-road mud trucking through the taiga.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b1d17",
+  "theme_color": "#1b1d17",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

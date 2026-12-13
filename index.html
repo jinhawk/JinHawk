@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deep Rut</title>
+<meta name="claude:search" content="Deep Rut is a 3D off-road mud driving game for phones and desktop browsers. You drive a 4x4 scout and a 6x6 log truck through a misty taiga map, using AWD, diff lock, low gear and a winch to cross deforming mud, river fords and rocky trails while hauling logs to a sawmill. It looks like a hazy autumn forest with touch steering and pedal controls; similar to mud-truck simulators.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d17">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Saira+Stencil+One&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="tl">
+    <button id="bMenu" class="btn icon" aria-label="Pause and map"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="vinfo panel">
+      <div id="vName">Marten 4x4</div>
+      <div class="bar"><span>Fuel</span><div class="track"><i id="fuelBar"></i></div><b id="fuelTxt">80 L</b></div>
+      <div class="bar dmg"><span>Damage</span><div class="track"><i id="dmgBar"></i></div><b id="dmgTxt">0%</b></div>
+    </div>
+  </div>
+  <div class="tc">
+    <div id="compass" class="panel"><div id="compStrip"></div><div id="compObj"></div><div class="compMark"></div></div>
+    <div id="toasts"></div>
+  </div>
+  <div class="tr">
+    <div id="obj" class="panel"><b id="objT">Scout the West watchtower</b><span id="objD"></span></div>
+    <canvas id="mini" aria-label="Minimap"></canvas>
+  </div>
+
+  <div id="toggles">
+    <button id="tAwd" class="tg" aria-pressed="true"><i></i>AWD</button>
+    <button id="tDiff" class="tg" aria-pressed="false"><i></i>Diff lock</button>
+    <button id="tGear" class="tg gear"><i></i>Gear <b id="gearBtnTxt">Auto</b></button>
+    <button id="tWinch" class="tg" aria-pressed="false"><i></i>Winch</button>
+    <button id="tReel" class="tg reel hidden">Reel in</button>
+  </div>
+
+  <div id="steer" aria-label="Steering"><div class="rail"></div><div class="ticks"></div><div id="steerKnob"></div></div>
+
+  <div class="bc">
+    <button id="action" class="hidden"></button>
+    <div id="warn"></div>
+    <div id="speed" class="panel"><b id="spd">0</b><small>km/h</small><em id="gearTxt">A1</em></div>
+  </div>
+
+  <div id="rbtns">
+    <button id="tLight" class="tg sm" aria-pressed="false">Lights</button>
+    <button id="tCam" class="tg sm">View</button>
+    <button id="tSwitch" class="tg sm">Switch</button>
+  </div>
+  <div id="pedals">
+    <div id="pBrake" class="pedal" aria-label="Brake and reverse"><i></i><span>Brake<small>reverse</small></span></div>
+    <div id="pGas" class="pedal gas" aria-label="Gas"><i></i><span>Gas</span></div>
+  </div>
+</div>
+
+<div id="menu" class="hidden">
+  <div class="mwrap">
+    <div class="mmap"><canvas id="bigmap" width="1024" height="1024"></canvas></div>
+    <div class="mside">
+      <div class="mhead"><h2>Paused</h2><button id="bResume" class="btn primary">Resume</button></div>
+      <h3>Contract</h3>
+      <ul id="objList"></ul>
+      <h3>Vehicles</h3>
+      <div id="vcards"></div>
+      <h3>Stuck?</h3>
+      <div class="row">
+        <button id="bRecover" class="btn">Recover here</button>
+        <button id="bTow" class="btn">Tow to garage</button>
+      </div>
+      <h3>Settings</h3>
+      <div class="row seg" id="qualSeg"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
+      <div class="row seg" id="sndSeg"><span>Sound</span><button data-s="on">On</button><button data-s="off">Off</button></div>
+      <details>
+        <summary>How to drive</summary>
+        <ul class="help">
+          <li><b>Steer</b> with the slider at bottom left; <b>Gas</b> and <b>Brake</b> at bottom right. Press higher on a pedal for more power. Holding Brake when stopped reverses.</li>
+          <li><b>AWD</b> drives the front axle too. <b>Diff lock</b> stops one slipping wheel from stealing all the power, but steers wider.</li>
+          <li><b>Gear</b>: Auto, Low (slow and strong, less wheelspin) and Reverse.</li>
+          <li><b>Winch</b> hooks the nearest tree ahead within about 20 m. Hold <b>Reel in</b> and add gas.</li>
+          <li>Spinning wheels dig you deeper. Ease off, lock the diff, pick Low, or winch out.</li>
+          <li>Keep the engine air intake above water. Use the fords marked on the map.</li>
+          <li>Keyboard: W A S D or arrows, Space handbrake, F AWD, X diff, G gear, Q winch, E reel, L lights, C view, V switch, R recover, M map.</li>
+        </ul>
+      </details>
+      <button id="bReset" class="btn ghost">Reset progress</button>
+    </div>
+  </div>
+</div>
+
+<div id="start">
+  <div class="sbox">
+    <h1>Deep Rut</h1>
+    <p class="tag">Haul timber through taiga mud, cold rivers and rock.</p>
+    <div id="load"><div class="track"><i id="loadBar"></i></div><span id="loadTxt">Starting up</span></div>
+    <button id="bStart" class="btn primary big" disabled>Drive</button>
+    <div class="row seg" id="qualSeg2"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
+    <p class="hint">Turn your phone sideways. Steer with the slider, press Gas, and use AWD, Diff lock, Low gear and the Winch when the mud gets deep.</p>
+  </div>
+</div>
+<div id="done" class="hidden"><div class="dbox"><h2>Contract complete</h2><p id="doneTxt"></p><button id="bDone" class="btn primary">Keep driving</button></div></div>
+
+<script src="js/lib/three.min.js"></script>
+<script src="js/util.js"></script>
+<script src="js/terrain.js"></script>
+<script src="js/world.js"></script>
+<script src="js/vehicle.js"></script>
+<script src="js/models.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
