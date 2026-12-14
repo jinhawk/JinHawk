@@ -1,6 +1,6 @@
 # Deep Rut
 
-A mobile-first 3D off-road mud-trucking game that runs in the browser. You drive a light 4x4 scout and a heavy 6x6 log hauler through a taiga valley with deformable mud, a river with fords, steep logging trails and a winch.
+A mobile-first 3D off-road mud-trucking game that runs in the browser. You build up a fleet of six trucks and haul cargo through a taiga valley with deformable mud, ponds across the tracks, a river with fords, and snowy mountain switchbacks.
 
 ## Play
 
@@ -22,31 +22,39 @@ It's also a PWA (`manifest.webmanifest`): on a phone, "Add to Home Screen" gives
 | Brake pedal (hold when stopped to reverse) | S / ↓ | Brake / reverse |
 | | Space | Handbrake |
 | AWD | F | All-wheel drive on/off |
-| Diff lock | X | Lock differentials |
+| Diff lock | X | Lock differentials (if the truck has them) |
 | Gear | G | Auto → Low → Reverse |
-| Winch, then hold Reel | Q, then hold E | Attach to the nearest tree or rock and pull |
+| Winch, then hold Reel | Q, then hold E | Hook the nearest tree, post or truck and pull |
 | Drag the screen / pinch | Mouse drag / wheel | Orbit and zoom the camera |
-| Lights / View / Switch | L / C / V | Headlights, camera mode, change vehicle |
-| Action button | Enter | Repair, refuel, load, unload in a zone |
-| ☰ | Esc or M | Map, contract, recover, settings |
-| | R | Recover the vehicle where it is |
+| Lights / View / Switch | L / C / V | Headlights, cab view, next truck |
+| Action buttons | Enter / \ | Load, deliver, repair, refuel, take the wheel, start a trial |
+| ☰ | Esc or M | Map, contracts, garage, records, settings |
+| | R | Recover the truck where it is |
 
-## The contract
+## Career
 
-1. Scout the West watchtower and the South watchtower to reveal the map.
-2. Load logs at the Log yard with the Bison 6x6.
-3. Deliver 4 loads to the Sawmill across the river.
+- **Trucks:** Ferret buggy, Marten 4x4, Wolf pickup, Ox tractor, Bison 6x6 and Mammoth 8x8. Each has its own weight, grip, fuel tank, winch and cargo bed. You start with the Marten and the Bison. Buy the others at the garage, or find the two abandoned ones and drive them home.
+- **Cargo:** logs, stone blocks, planks, fuel barrels and supply crates. Heavy cargo makes a truck sink deeper. Rolling over spills the load.
+- **Contracts:** 15 jobs that open one after another: scouting watchtowers, deliveries between camps, recovering trucks, and a season finale.
+- **Money and ranks:** contracts, caches, trials and achievements pay money and XP. Higher ranks unlock trucks, upgrades and harder contracts.
+- **Upgrades:** tyres, engine, fuel tank, snorkel, winch and diff lock, fitted in the garage yard.
+- **Timed trials:** four point-to-point runs with gold, silver and bronze times.
+- **Supply caches:** 36 crates hidden off the roads.
+- **Achievements:** 16 to collect.
+- **Weather:** rain comes and goes. Wet ground is slicker and softer, and it stays wet for a while after the rain stops.
 
-The Garage repairs and the Fuel depot refuels. If you get stuck, use the winch, Low gear and diff lock, or open the menu to recover.
+The career saves to localStorage automatically.
 
 ## How it works
 
-- `js/terrain.js`: a 512 m heightfield at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss). Tires sink and dig ruts that stay.
-- `js/world.js`: procedural valley (river, hills, roads, mud pits, forest, camps), seeded so it's the same every time.
-- `js/vehicle.js`: custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tire forces, open and locked differentials, auto, low and reverse gears, mud sinking and drag, buoyancy, water intake, the winch rope, collisions and damage.
-- `js/models.js`, `js/scenery.js`, `js/fx.js`: low-poly vehicles, forest, sky, water, particles and WebAudio engine sound.
-- `js/ui.js`, `js/main.js`: touch HUD, minimap with fog of war, camera, game loop, objectives, and saves in localStorage.
+- `js/terrain.js`: a 768 m heightfield at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss, snow). Tyres sink, push berms and dig ruts that stay.
+- `js/world.js`: procedural valley (river, mountains, roads, mud pits, ponds, forest, camps, caches), seeded so it's the same every time.
+- `js/vehicle.js`: specs, upgrades and custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tyre forces, open and locked differentials, auto, low and reverse gears, mud suction and tyre clogging, buoyancy, water intake, the winch rope (to trees or other trucks), collisions and damage.
+- `js/models.js`: detailed truck models with working suspension, steering, wipers, beacons, winch drums, mud build-up and cargo.
+- `js/progress.js`, `js/menu.js`: contracts, ranks, trials, caches, achievements, the garage and the save data.
+- `js/scenery.js`, `js/fx.js`: forest, sky, river and ponds, rain, particles and WebAudio sound.
+- `js/ui.js`, `js/main.js`: touch HUD, minimap with fog of war, camera, fleet, game loop and weather.
 
-Graphics presets (Low, Medium, High) change resolution, shadows, grass density and view distance. The game also adjusts resolution on the fly to hold the frame rate.
+Graphics presets (Low, Medium, High) change resolution, shadows, grass, rain density and view distance. The game also adjusts resolution on the fly to hold the frame rate.
 
 Rendering uses [three.js](https://threejs.org) r160 (MIT license, vendored in `js/lib`).

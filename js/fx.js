@@ -132,7 +132,7 @@
       if (v && v.winch) {
         const w = v.winch;
         v.toWorld(v.spec.winch.pt, this.a);
-        this.b.set(w.x, w.y, w.z);
+        v.winchAnchor(this.b);
         const d = this.b.clone().sub(this.a);
         const L = d.length();
         // slack rope sags a little
@@ -140,10 +140,11 @@
         this.mesh.scale.set(1, L, 1);
         this.mesh.quaternion.setFromUnitVectors(this.up, d.normalize());
         this.mesh.visible = true;
-        this.ring.position.set(w.x, w.y, w.z);
+        this.ring.position.copy(this.b);
         const r = w.anchor && w.anchor.r ? w.anchor.r : 0.3;
         this.ring.scale.setScalar((r + 0.05) / 0.4);
-        this.ring.visible = true;
+        // the ring marks trees; a hook on a truck needs no ring
+        this.ring.visible = !w.veh;
       } else {
         this.mesh.visible = false;
         this.ring.visible = false;
@@ -218,7 +219,19 @@
         this.whg.gain.value = 0;
         this.wh.connect(this.whg);
         this.whg.connect(master);
-        for (const o of [this.o1, this.o2, this.o3, this.noise, this.wh]) o.start();
+        // rain hiss: high-passed noise
+        this.rn = ctx.createBufferSource();
+        this.rn.buffer = buf;
+        this.rn.loop = true;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 2400;
+        this.rg = ctx.createGain();
+        this.rg.gain.value = 0;
+        this.rn.connect(hp);
+        hp.connect(this.rg);
+        this.rg.connect(master);
+        for (const o of [this.o1, this.o2, this.o3, this.noise, this.wh, this.rn]) o.start();
       } catch (e) {
         this.ctx = null;
       }
@@ -227,12 +240,13 @@
       this.muted = m;
       if (this.master) this.master.gain.value = m ? 0 : 0.55;
     }
-    update(v, splash, reeling) {
+    update(v, splash, reeling, rain) {
       if (!this.ctx || !v) return;
       const t = this.ctx.currentTime;
-      const heavy = v.spec.id === 'bison';
-      const base = heavy ? 26 : 38;
-      const f = base + v.rpm * (heavy ? 70 : 105);
+      // bigger engines idle lower and rev slower
+      const heavy = DR.clamp((v.spec.mass - 1500) / 9000, 0, 1);
+      const base = 44 - heavy * 20;
+      const f = base + v.rpm * (120 - heavy * 55);
       this.o1.frequency.setTargetAtTime(f, t, 0.06);
       this.o2.frequency.setTargetAtTime(f * 1.012, t, 0.06);
       this.o3.frequency.setTargetAtTime(f * 0.5, t, 0.06);
@@ -243,6 +257,7 @@
       this.bp.frequency.setTargetAtTime(v.submerged > 0.05 ? 900 : 420, t, 0.1);
       this.wh.frequency.setTargetAtTime(reeling ? 180 + Math.min(1, v.winch ? v.winch.tension / v.spec.winch.force : 0) * 140 : 120, t, 0.1);
       this.whg.gain.setTargetAtTime(reeling ? 0.05 : 0, t, 0.05);
+      this.rg.gain.setTargetAtTime((rain || 0) * 0.06, t, 0.3);
     }
     thud(strength) {
       if (!this.ctx) return;

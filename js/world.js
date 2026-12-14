@@ -77,6 +77,11 @@
       this.locations = PLAN.locations.map((l) => Object.assign({}, l));
       this.loc = {};
       for (const l of this.locations) this.loc[l.id] = l;
+      // trucks left out in the world, waiting to be recovered
+      this.abandoned = PLAN.abandoned.map((a) => {
+        const l = a.at ? this.loc[a.at] : null;
+        return { id: a.id, x: l ? l.x + a.dx : a.x, z: l ? l.z + a.dz : a.z, yaw: a.yaw };
+      });
       this.noise = DR.makeNoise(seed);
       this.noise2 = DR.makeNoise(seed + 7);
       this.T = new DR.Terrain(SIZE, CELL, WATER);
@@ -762,6 +767,7 @@
           const h = T.height(x, z);
           if (h < WATER + 0.45 || h < this.waterAt(x, z) + 0.3) continue;
           if (nearLoc(x, z, 6)) continue;
+          if (this.abandoned.some((a) => Math.hypot(x - a.x, z - a.z) < 9)) continue;
           const mi = T.matAt(x, z);
           if (mi === M.DEEP || mi === M.SNOW) continue;
           if (this.inField(x, z, 4)) continue;
@@ -797,6 +803,7 @@
           if (rd < (mi === M.ROCK ? 2.4 : 4.5)) continue;
           const h = T.height(x, z);
           if (h < WATER - 0.6 || h < this.waterAt(x, z) || nearLoc(x, z, 2) || this.inField(x, z, 2)) continue;
+          if (this.abandoned.some((q) => Math.hypot(x - q.x, z - q.z) < 8)) continue;
           const s = mi === M.ROCK ? 0.45 + b * 1.3 : 0.4 + b * 0.9;
           const rock = { x, y: h - 0.3 * s, z, s, rot: c * 6.283, v: (b * 3) | 0 };
           this.rocks.push(rock);

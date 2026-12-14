@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Deep Rut</title>
-<meta name="claude:search" content="Deep Rut is a 3D off-road mud driving game for phones and desktop browsers. You drive a 4x4 scout and a 6x6 log truck through a misty taiga map, using AWD, diff lock, low gear and a winch to cross deforming mud, river fords and rocky trails while hauling logs to a sawmill. It looks like a hazy autumn forest with touch steering and pedal controls; similar to mud-truck simulators.">
+<meta name="claude:search" content="Deep Rut is a 3D off-road mud trucking game for phones and desktop browsers. You run a fleet of six detailed trucks, from a light buggy to an 8x8 log hauler, through taiga mud, road ponds, river fords and snowy mountain switchbacks, using AWD, diff lock, low gear and a winch. It has contracts to haul logs, stone, planks, fuel and crates, a career with money, ranks, truck upgrades, timed trials with medals, hidden supply caches, achievements and changing rain. It looks like a hazy autumn forest with touch steering and pedal controls; similar to mud-truck simulators.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1d17">
 <meta name="mobile-web-app-capable" content="yes">
@@ -23,15 +23,18 @@
   <div class="tl">
     <button id="bMenu" class="btn icon" aria-label="Pause and map"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="vinfo panel">
-      <div id="vName">Marten 4x4</div>
+      <div class="vhead"><span id="vName">Marten 4x4</span><em id="vCargo"></em></div>
       <div class="bar"><span>Fuel</span><div class="track"><i id="fuelBar"></i></div><b id="fuelTxt">80 L</b></div>
       <div class="bar dmg"><span>Damage</span><div class="track"><i id="dmgBar"></i></div><b id="dmgTxt">0%</b></div>
+      <div class="career"><b id="rankTxt">R1</b><div class="track xp"><i id="xpBar"></i></div><b id="moneyTxt">$0</b></div>
     </div>
   </div>
   <div class="tc">
     <div id="compass" class="panel"><div id="compStrip"></div><div id="compObj"></div><div class="compMark"></div></div>
+    <div id="trial" class="panel hidden"><b id="trialT">0:00.0</b><span id="trialM"></span></div>
     <div id="toasts"></div>
   </div>
+  <div id="popup" class="pop hidden" aria-live="polite"></div>
   <div class="tr">
     <div id="obj" class="panel"><b id="objT">Scout the West watchtower</b><span id="objD"></span></div>
     <canvas id="mini" aria-label="Minimap"></canvas>
@@ -48,7 +51,7 @@
   <div id="steer" aria-label="Steering"><div class="rail"></div><div class="ticks"></div><div id="steerKnob"></div></div>
 
   <div class="bc">
-    <button id="action" class="hidden"></button>
+    <div class="acts"><button id="action2" class="hidden"></button><button id="action" class="hidden"></button></div>
     <div id="warn"></div>
     <div id="speed" class="panel"><b id="spd">0</b><small>km/h</small><em id="gearTxt">A1</em></div>
   </div>
@@ -68,32 +71,38 @@
   <div class="mwrap">
     <div class="mmap"><canvas id="bigmap" width="1024" height="1024"></canvas></div>
     <div class="mside">
-      <div class="mhead"><h2>Paused</h2><button id="bResume" class="btn primary">Resume</button></div>
-      <h3>Contract</h3>
-      <ul id="objList"></ul>
-      <h3>Vehicles</h3>
-      <div id="vcards"></div>
+      <div class="mhead"><h2>Paused</h2><span id="mMoney" class="mmoney"></span><button id="bResume" class="btn primary">Resume</button></div>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="jobs" class="on">Contracts</button><button role="tab" data-tab="garage">Garage</button><button role="tab" data-tab="records">Records</button><button role="tab" data-tab="settings">Settings</button>
+      </div>
+      <div id="tab-jobs" class="tab"></div>
+      <div id="tab-garage" class="tab hidden"></div>
+      <div id="tab-records" class="tab hidden"></div>
+      <div id="tab-settings" class="tab hidden">
+        <div class="row seg" id="qualSeg"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
+        <div class="row seg" id="sndSeg"><span>Sound</span><button data-s="on">On</button><button data-s="off">Off</button></div>
+        <div class="row seg" id="wxSeg"><span>Weather</span><button data-w="on">Changing</button><button data-w="off">Always dry</button></div>
+        <details>
+          <summary>How to drive</summary>
+          <ul class="help">
+            <li><b>Steer</b> with the slider at bottom left; <b>Gas</b> and <b>Brake</b> at bottom right. Press higher on a pedal for more power. Holding Brake when stopped reverses.</li>
+            <li><b>AWD</b> drives the front axle too. <b>Diff lock</b> stops one slipping wheel from stealing all the power, but steers wider. Some trucks need the diff upgrade.</li>
+            <li><b>Gear</b>: Auto, Low (slow and strong, less wheelspin) and Reverse.</li>
+            <li><b>Winch</b> hooks the nearest tree or truck ahead. Hold <b>Reel in</b> and add gas.</li>
+            <li>Spinning wheels dig you deeper and clog the tyres. Ease off, lock the diff, pick Low, or winch out. Rain makes everything softer.</li>
+            <li>Keep the engine air intake above water. Ponds on the tracks can hide deep mud.</li>
+            <li>Load cargo where it is produced and drop it where a contract wants it. Deliver without damage for a bonus. Rolling over spills the load.</li>
+            <li>Keyboard: W A S D or arrows, Space handbrake, F AWD, X diff, G gear, Q winch, E reel, L lights, C view, V switch, R recover, Enter and \ actions, M menu.</li>
+          </ul>
+        </details>
+        <button id="bReset" class="btn ghost">Reset career</button>
+      </div>
       <h3>Stuck?</h3>
       <div class="row">
         <button id="bRecover" class="btn">Recover here</button>
-        <button id="bTow" class="btn">Tow to garage</button>
+        <button id="bTow" class="btn">Tow to garage ($200)</button>
+        <button id="bDump" class="btn">Dump cargo</button>
       </div>
-      <h3>Settings</h3>
-      <div class="row seg" id="qualSeg"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
-      <div class="row seg" id="sndSeg"><span>Sound</span><button data-s="on">On</button><button data-s="off">Off</button></div>
-      <details>
-        <summary>How to drive</summary>
-        <ul class="help">
-          <li><b>Steer</b> with the slider at bottom left; <b>Gas</b> and <b>Brake</b> at bottom right. Press higher on a pedal for more power. Holding Brake when stopped reverses.</li>
-          <li><b>AWD</b> drives the front axle too. <b>Diff lock</b> stops one slipping wheel from stealing all the power, but steers wider.</li>
-          <li><b>Gear</b>: Auto, Low (slow and strong, less wheelspin) and Reverse.</li>
-          <li><b>Winch</b> hooks the nearest tree ahead within about 20 m. Hold <b>Reel in</b> and add gas.</li>
-          <li>Spinning wheels dig you deeper. Ease off, lock the diff, pick Low, or winch out.</li>
-          <li>Keep the engine air intake above water. Use the fords marked on the map.</li>
-          <li>Keyboard: W A S D or arrows, Space handbrake, F AWD, X diff, G gear, Q winch, E reel, L lights, C view, V switch, R recover, M map.</li>
-        </ul>
-      </details>
-      <button id="bReset" class="btn ghost">Reset progress</button>
     </div>
   </div>
 </div>
@@ -101,14 +110,15 @@
 <div id="start">
   <div class="sbox">
     <h1>Deep Rut</h1>
-    <p class="tag">Haul timber through taiga mud, cold rivers and rock.</p>
+    <p class="tag">Haul timber, stone and fuel through taiga mud, ponds and mountain passes.</p>
+    <p id="careerLine" class="career-line"></p>
     <div id="load"><div class="track"><i id="loadBar"></i></div><span id="loadTxt">Starting up</span></div>
     <button id="bStart" class="btn primary big" disabled>Drive</button>
     <div class="row seg" id="qualSeg2"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
     <p class="hint">Turn your phone sideways. Steer with the slider, press Gas, and use AWD, Diff lock, Low gear and the Winch when the mud gets deep.</p>
   </div>
 </div>
-<div id="done" class="hidden"><div class="dbox"><h2>Contract complete</h2><p id="doneTxt"></p><button id="bDone" class="btn primary">Keep driving</button></div></div>
+<div id="done" class="hidden"><div class="dbox"><h2 id="doneH">Season complete</h2><p id="doneTxt"></p><button id="bDone" class="btn primary">Keep driving</button></div></div>
 
 <script src="js/lib/three.min.js"></script>
 <script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous"><\/script>');</script>
@@ -116,10 +126,12 @@
 <script src="js/terrain.js"></script>
 <script src="js/world.js"></script>
 <script src="js/vehicle.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/models.js"></script>
 <script src="js/scenery.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/menu.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

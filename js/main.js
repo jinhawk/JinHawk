@@ -1,35 +1,18 @@
-/* Deep Rut — game bootstrap, loop, camera, objectives */
+/* Deep Rut — game bootstrap, loop, camera, fleet, contracts, trials, weather */
 (function () {
   'use strict';
   const DR = window.DR;
   const $ = (id) => document.getElementById(id);
   const V3 = THREE.Vector3;
   const DT = 1 / 120;
-  const GOAL = 4;
-  const SAVE_KEY = 'deeprut.save.v1';
   const Q_KEY = 'deeprut.quality';
   const SND_KEY = 'deeprut.sound';
+  const store = DR.store;
 
   const QUALITY = {
-    low: { pr: 0.8, shadows: false, shadowSize: 512, treeShadows: false, grassDensity: 0, grassDist: 0, drawDist: 120, nearR: 34, midR: 85, fog: 0.0135, aa: false },
-    medium: { pr: 1.35, shadows: true, shadowSize: 1024, treeShadows: false, grassDensity: 320, grassDist: 46, drawDist: 150, nearR: 44, midR: 105, fog: 0.0118, aa: false },
-    high: { pr: 2, shadows: true, shadowSize: 2048, treeShadows: true, grassDensity: 480, grassDist: 62, drawDist: 180, nearR: 60, midR: 130, fog: 0.0102, aa: true },
-  };
-  const store = {
-    get(k) {
-      try {
-        return JSON.parse(localStorage.getItem(k));
-      } catch (e) {
-        return null;
-      }
-    },
-    set(k, v) {
-      try {
-        localStorage.setItem(k, JSON.stringify(v));
-      } catch (e) {
-        /* storage unavailable */
-      }
-    },
+    low: { pr: 0.8, shadows: false, shadowSize: 512, treeShadows: false, grassDensity: 0, grassDist: 0, drawDist: 120, nearR: 34, midR: 85, fog: 0.0135, aa: false, rain: 500 },
+    medium: { pr: 1.35, shadows: true, shadowSize: 1024, treeShadows: false, grassDensity: 320, grassDist: 46, drawDist: 150, nearR: 44, midR: 105, fog: 0.0118, aa: false, rain: 1100 },
+    high: { pr: 2, shadows: true, shadowSize: 2048, treeShadows: true, grassDensity: 480, grassDist: 62, drawDist: 180, nearR: 60, midR: 130, fog: 0.0102, aa: true, rain: 1800 },
   };
   const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -38,6 +21,7 @@
     while (a < -Math.PI) a += Math.PI * 2;
     return a;
   };
+  const kindName = (k) => DR.CARGO[k].name.toLowerCase();
 
   class CamCtl {
     constructor(cam, world) {
@@ -71,12 +55,12 @@
         sp = v.spec,
         g = v.model.group;
       if (this.mode === 1 && !orbit) {
-        const seat = this.tmp.set(sp.seat[0], sp.seat[1], sp.seat[2]);
+        const seat = this.tmp.set(sp.seat[0], sp.seat[1] + 0.1, sp.seat[2] + 0.05);
         g.localToWorld(seat);
         cam.position.copy(seat);
         const up = new V3(0, 1, 0).applyQuaternion(g.quaternion);
         cam.up.lerp(up, 0.5).normalize();
-        const look = new V3(sp.seat[0], sp.seat[1] - 0.25, sp.seat[2] + 12);
+        const look = new V3(sp.seat[0], sp.seat[1] - 0.15, sp.seat[2] + 12);
         g.localToWorld(look);
         cam.lookAt(look);
         this.init = false;
@@ -86,13 +70,13 @@
       this.tgt.copy(g.position).y += sp.cam.h;
       if (orbit) this.yaw += dt * 0.07;
       else if (this.time - this.last > 1.6 && Math.abs(v.speedF) > 1.2) {
-        const behind = v.yaw() + Math.PI;
+        const behind = v.yaw() + (v.speedF < -1 ? 0 : Math.PI);
         this.yaw += wrapA(behind - this.yaw) * (1 - Math.exp(-dt * 1.2));
       }
       const d = sp.cam.dist * this.zoom;
       const cp = Math.cos(this.pitch);
       const want = this.tmp.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp).multiplyScalar(d).add(this.tgt);
-      const floor = Math.max(this.T.height(want.x, want.z), this.W.waterY + 0.2) + 0.8;
+      const floor = Math.max(this.T.height(want.x, want.z), this.W.waterAt(want.x, want.z) + 0.2) + 0.8;
       if (want.y < floor) want.y = floor;
       if (!this.init) {
         this.pos.copy(want);
@@ -105,6 +89,27 @@
         this.shake *= Math.exp(-dt * 6);
       }
       cam.lookAt(this.tgt);
+    }
+  }
+
+  // Rain comes and goes; the ground stays wet for a while after it stops.
+  class Weather {
+    constructor() {
+      this.rain = 0;
+      this.wet = 0;
+      this.raining = false;
+      this.t = 200 + Math.random() * 160;
+      DR.weather = this;
+    }
+    update(dt, enabled) {
+      this.t -= dt;
+      if (this.t <= 0) {
+        this.raining = !this.raining;
+        this.t = this.raining ? 110 + Math.random() * 110 : 240 + Math.random() * 260;
+      }
+      if (!enabled) this.raining = false;
+      this.rain = DR.approach(this.rain, this.raining ? 1 : 0, dt / 16);
+      this.wet = DR.clamp(this.wet + (this.rain > 0.3 ? (dt / 70) * this.rain : -dt / 240), 0, 1);
     }
   }
 
@@ -123,22 +128,22 @@
       this.pr = Math.min(window.devicePixelRatio || 1, this.q.pr);
       r.setPixelRatio(this.pr);
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(60, 1, 0.2, 1200);
+      this.camera = new THREE.PerspectiveCamera(60, 1, 0.2, 1400);
       this.resize();
       window.addEventListener('resize', () => this.resize());
       this.input = new DR.Input();
       this.hud = new DR.HUD();
       this.audio = new DR.Audio();
       this.audio.setMuted(store.get(SND_KEY) === 'off');
-      this.state = { deliveries: 0, towers: {}, odo: 0, done: false };
+      this.weather = new Weather();
       this.events = [];
+      this.fleet = [];
       this.active = 0;
       this.playing = false;
       this.paused = false;
       this.acc = 0;
       this.last = performance.now();
       this.t = 0;
-      this.slow = 0;
       this.fpsT = 0;
       this.fpsN = 0;
       this.stuckT = 0;
@@ -146,8 +151,14 @@
       this.hintT = 0;
       this.hudT = 0;
       this.saveT = 0;
+      this.slowT = 0;
       this.hints = {};
       this.actionJob = null;
+      this.trial = null;
+      this.zone = null;
+    }
+    get v() {
+      return this.fleet[this.active];
     }
     resize() {
       const w = window.innerWidth,
@@ -167,8 +178,9 @@
       this.progress(0.02, 'Loading fonts');
       if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
       const W = (this.W = new DR.World(1337));
+      this.T = W.T;
       const steps = W.steps();
-      const total = steps.length + 3;
+      const total = steps.length + 4;
       for (let i = 0; i < steps.length; i++) {
         this.progress((i + 1) / total, steps[i][0]);
         await frame();
@@ -178,20 +190,18 @@
       await frame();
       this.scenery = new DR.Scenery(W, this.renderer, this.scene, this.q);
       this.scenery.build();
-      this.progress((steps.length + 2) / total, 'Fuelling the trucks');
+      this.progress((steps.length + 2) / total, 'Drawing the map');
       await frame();
-      this.vehicles = [new DR.Vehicle(DR.SPECS.marten, W), new DR.Vehicle(DR.SPECS.bison, W)];
-      for (const v of this.vehicles) {
-        v.model = DR.buildVehicleModel(v.spec);
-        v.events = this.events;
-        this.scene.add(v.model.group);
-      }
-      this.spawn(this.vehicles[0]);
-      this.spawn(this.vehicles[1]);
-      W.dynamic = [];
-      this.particles = new DR.Particles(this.scene, 900);
-      this.rope = new DR.Rope(this.scene);
       this.maps = new DR.Maps(W);
+      this.P = new DR.Progress(W);
+      this.P.load();
+      this.P.onEvent = (e) => this.onProgress(e);
+      if (this.P.s.revealed) this.maps.decode(this.P.s.revealed);
+      this.progress((steps.length + 3) / total, 'Fuelling the trucks');
+      await frame();
+      this.buildFleet();
+      this.particles = new DR.Particles(this.scene, 1100);
+      this.rope = new DR.Rope(this.scene);
       this.cam = new CamCtl(this.camera, W);
       this.cam.yaw = 2.3;
       this.input.camDrag = (dx, dy) => this.cam.drag(dx, dy);
@@ -201,68 +211,185 @@
       this.spot = new THREE.SpotLight(0xfff0d0, 0, 70, 0.62, 0.55, 2);
       this.spot.add(this.spot.target);
       this.attachSpot();
-      this.loadSave();
-      // let both trucks settle on their springs
-      for (let i = 0; i < 240; i++)
-        for (const v of this.vehicles) {
-          W.dynamic = [this.vehicles[0] === v ? this.vehicles[1].asCollider() : this.vehicles[0].asCollider()];
-          v.step(DT, { gas: 0, brake: 0, steer: 0 });
-        }
-      for (const v of this.vehicles) {
+      this.maps.reveal(W.loc.garage.x, W.loc.garage.z, 80);
+      for (const id in this.P.s.scouted) if (W.loc[id] && W.loc[id].reveal) this.maps.reveal(W.loc[id].x, W.loc[id].z, W.loc[id].reveal);
+      for (const id in this.P.s.caches) this.scenery.setCacheFound(+id);
+      this.scenery.setDelivered(this.P.s.stats.sawLogs || 0);
+      // let every truck settle on its springs
+      for (let i = 0; i < 240; i++) this.physics(DT, { gas: 0, brake: 0, steer: 0 }, true);
+      for (const v of this.fleet) {
         v.prevPos.copy(v.pos);
         v.prevQuat.copy(v.quat);
       }
-      this.T = W.T;
       this.resize();
-      this.T.update(this.vehicles[0].pos.x, this.vehicles[0].pos.z, this.q.nearR, this.q.midR, 999, true);
+      this.T.update(this.v.pos.x, this.v.pos.z, this.q.nearR, this.q.midR, 999, true);
+      this.menu = new DR.Menu(this);
       this.progress(1, 'Ready');
       this.bindUI();
+      this.hud.career(this.P);
+      const r = this.P.rankInfo();
+      const done = Object.keys(this.P.s.done).length;
+      $('careerLine').textContent = done || r.xp ? `Rank ${r.rank} ${r.name} · ${DR.fmtMoney(this.P.s.money)} · ${done}/${DR.CONTRACTS.length} contracts` : '';
       const b = $('bStart');
       b.disabled = false;
+      b.textContent = done || r.xp ? 'Continue' : 'Drive';
       b.focus({ preventScroll: true });
       requestAnimationFrame((t) => this.loop(t));
     }
 
-    spawn(v, near) {
+    // ---------------- fleet ----------------
+    makeVehicle(id, up) {
+      const v = new DR.Vehicle(DR.SPECS[id], this.W, up);
+      v.id = id;
+      v.model = DR.buildVehicleModel(v.spec);
+      v.events = this.events;
+      v.awake = 1;
+      v.still = 0;
+      this.scene.add(v.model.group);
+      return v;
+    }
+    rebuildModel(v) {
+      const old = v.model;
+      v.model = DR.buildVehicleModel(v.spec);
+      this.scene.remove(old.group);
+      this.scene.add(v.model.group);
+      if (v === this.v) this.attachSpot();
+    }
+    buildFleet() {
+      const P = this.P,
+        W = this.W;
+      let i = 0;
+      for (const f of P.s.fleet) {
+        const v = this.makeVehicle(f.id, f.up);
+        v.owned = true;
+        if (typeof f.x === 'number' && isFinite(f.x) && isFinite(f.z)) {
+          v.place(DR.clamp(f.x, 4, W.size - 4), DR.clamp(f.z, 4, W.size - 4), +f.yaw || 0);
+          v.fuel = DR.clamp(+f.fuel || 0, 0, v.spec.fuelCap);
+          v.damage = DR.clamp(+f.damage || 0, 0, v.spec.dmgMax);
+          v.mud = DR.clamp(+f.mud || 0, 0, 1);
+          if (f.cargo && DR.CARGO[f.cargo.kind]) v.setCargo(f.cargo.kind, f.cargo.n | 0);
+        } else this.parkAtGarage(v, i);
+        this.fleet.push(v);
+        i++;
+      }
+      // abandoned trucks wait where they were left until they are recovered
+      for (const a of W.abandoned) {
+        if (P.owns(a.id)) continue;
+        const v = this.makeVehicle(a.id, {});
+        v.owned = false;
+        v.place(a.x, a.z, a.yaw);
+        v.fuel = v.spec.fuelCap * 0.3;
+        v.damage = v.spec.dmgMax * 0.35;
+        v.mud = 0.6;
+        this.fleet.push(v);
+      }
+      const act = this.fleet.findIndex((v) => v.owned && v.id === P.s.activeId);
+      this.active = act >= 0 ? act : 0;
+    }
+    // first free parking spot in the garage yard
+    parkAtGarage(v, hint) {
       const g = this.W.loc.garage;
-      if (v.spec.id === 'marten') v.place(g.x - 5, g.z - 6, Math.PI);
-      else v.place(g.x + 6, g.z - 3, Math.PI);
-      if (near) v.prevPos.copy(v.pos);
+      const spots = [[-5, -6], [6, -3], [-12, -9], [12, -10], [0, -14], [-15, 2], [15, 4], [-8, 10]];
+      let best = spots[(hint || 0) % spots.length];
+      for (const s of spots) {
+        const x = g.x + s[0],
+          z = g.z + s[1];
+        const free = this.fleet.every((o) => o === v || Math.hypot(o.pos.x - x, o.pos.z - z) > o.spec.bound + v.spec.bound + 1);
+        if (free && this.clearAt(x, z, v.spec.bound + 0.5)) {
+          best = s;
+          break;
+        }
+      }
+      v.place(g.x + best[0], g.z + best[1], Math.PI);
+      v.awake = 1;
+    }
+    // no static obstacle within rad of (x, z)
+    clearAt(x, z, rad) {
+      for (const c of this.W.query(x, z, rad + 6, [])) {
+        if (c.type === 2) {
+          const dx = x - c.x,
+            dz = z - c.z;
+          const lx = Math.abs(dx * c.c + dz * c.s) - c.hx,
+            lz = Math.abs(-dx * c.s + dz * c.c) - c.hz;
+          if (Math.hypot(Math.max(lx, 0), Math.max(lz, 0)) < rad) return false;
+        } else if (Math.hypot(x - c.x, z - c.z) < rad + c.r) return false;
+      }
+      return true;
     }
     attachSpot() {
-      const v = this.vehicles[this.active];
+      const v = this.v;
       const lp = v.spec.lightPt;
       this.spot.position.set(lp[0], lp[1], lp[2]);
       this.spot.target.position.set(0, -1.2, 12);
       v.model.group.add(this.spot);
     }
+    nearbyVehicles(v, r) {
+      return this.fleet.filter((o) => o !== v && o.pos.distanceTo(v.pos) < r);
+    }
+    buy(id) {
+      const sp = DR.SPECS[id],
+        P = this.P;
+      if (P.owns(id) || P.rank < sp.rank || P.s.money < sp.price) return;
+      P.spend(sp.price);
+      // a bought truck replaces an unrecovered abandoned one of the same model
+      const lost = this.fleet.find((o) => o.id === id && !o.owned);
+      if (lost) this.removeVehicle(lost);
+      P.addVehicle(id);
+      const v = this.makeVehicle(id, {});
+      v.owned = true;
+      this.fleet.push(v);
+      this.parkAtGarage(v, this.fleet.length);
+      this.audio.chime();
+      this.hud.popup(sp.name, ['Bought for ' + DR.fmtMoney(sp.price), 'Parked at the garage'], 'medal');
+      this.save();
+      this.menu.render();
+    }
+    removeVehicle(v) {
+      const i = this.fleet.indexOf(v);
+      if (i < 0) return;
+      const cur = this.v;
+      this.scene.remove(v.model.group);
+      this.fleet.splice(i, 1);
+      this.active = Math.max(0, this.fleet.indexOf(cur));
+    }
+    fitUpgrade(v, slot, level) {
+      const U = DR.UPGRADES[slot],
+        P = this.P;
+      if (!this.inGarage(v) || P.rank < U.rank[level] || P.s.money < U.price[level]) return;
+      P.spend(U.price[level]);
+      const up = Object.assign({}, v.up, { [slot]: level });
+      v.applyUpgrades(up);
+      P.fleetEntry(v.id).up = up;
+      this.rebuildModel(v);
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${U.levels[level]} fitted`, 'good');
+      this.save();
+      this.menu.render();
+    }
+    inGarage(v) {
+      const g = this.W.loc.garage;
+      return Math.hypot(v.pos.x - g.x, v.pos.z - g.z) < g.pad;
+    }
 
     // ---------------- save ----------------
-    loadSave() {
-      const s = store.get(SAVE_KEY);
-      if (s && typeof s === 'object') {
-        this.state.deliveries = DR.clamp(s.deliveries | 0, 0, 99);
-        this.state.towers = s.towers && typeof s.towers === 'object' ? s.towers : {};
-        this.state.odo = +s.odo || 0;
-        this.state.done = !!s.done;
-        if (typeof s.revealed === 'string') {
-          try {
-            const bin = atob(s.revealed);
-            for (let i = 0; i < Math.min(bin.length, this.maps.revealed.length); i++) this.maps.revealed[i] = bin.charCodeAt(i) ? 1 : 0;
-          } catch (e) {
-            /* ignore bad save */
-          }
-        }
-      }
-      const g = this.W.loc.garage;
-      this.maps.reveal(g.x, g.z, 70);
-      for (const id in this.state.towers) if (this.W.loc[id]) this.maps.reveal(this.W.loc[id].x, this.W.loc[id].z, this.W.loc[id].reveal);
-      this.scenery.setDelivered(this.state.deliveries);
-    }
     save() {
-      let bin = '';
-      for (const v of this.maps.revealed) bin += String.fromCharCode(v);
-      store.set(SAVE_KEY, { deliveries: this.state.deliveries, towers: this.state.towers, odo: Math.round(this.state.odo), done: this.state.done, revealed: btoa(bin) });
+      const P = this.P;
+      for (const v of this.fleet) {
+        if (!v.owned) continue;
+        const f = P.fleetEntry(v.id);
+        if (!f) continue;
+        Object.assign(f, {
+          up: v.up,
+          x: +v.pos.x.toFixed(2),
+          z: +v.pos.z.toFixed(2),
+          yaw: +v.yaw().toFixed(3),
+          fuel: +v.fuel.toFixed(1),
+          damage: +v.damage.toFixed(1),
+          mud: +v.mud.toFixed(2),
+          cargo: v.cargo.n ? { kind: v.cargo.kind, n: v.cargo.n } : null,
+        });
+      }
+      P.save({ revealed: this.maps.encode(), activeId: this.v.owned ? this.v.id : P.s.activeId });
     }
 
     // ---------------- UI wiring ----------------
@@ -289,54 +416,54 @@
       tap('tCam', () => this.toggle('cam'));
       tap('tSwitch', () => this.switchVehicle());
       tap('bMenu', () => this.openMenu());
+      tap('action', () => this.doAction(0));
+      tap('action2', () => this.doAction(1));
       $('bResume').addEventListener('click', () => this.closeMenu());
       $('bRecover').addEventListener('click', () => {
-        this.vehicles[this.active].recover();
+        this.cancelTrial('Trial cancelled: truck recovered');
+        this.v.recover();
         this.closeMenu();
         this.hud.toast('Recovered: the truck is back on its wheels', 'good');
       });
       $('bTow').addEventListener('click', () => {
-        const v = this.vehicles[this.active];
-        this.spawn(v, true);
+        const v = this.v;
+        this.cancelTrial('Trial cancelled: towed');
+        const fee = v.owned ? this.P.spend(200) : 0;
+        if (v.owned) this.parkAtGarage(v, 0);
+        else {
+          const a = this.W.abandoned.find((o) => o.id === v.id);
+          v.place(a.x, a.z, a.yaw);
+        }
         v.prevPos.copy(v.pos);
         v.prevQuat.copy(v.quat);
         this.cam.init = false;
         this.closeMenu();
-        this.hud.toast('Towed back to the garage', 'good');
+        this.hud.toast(v.owned ? `Towed back to the garage${fee ? ' for ' + DR.fmtMoney(fee) : ''}` : 'Towed back to where you found it', 'good');
       });
-      $('action').addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.doAction();
+      $('bDump').addEventListener('click', () => {
+        const v = this.v;
+        if (!v.cargo.n) return;
+        v.setCargo(null, 0);
+        this.closeMenu();
+        this.hud.toast('Cargo dumped', 'warn');
       });
       let resetArmed = 0;
       $('bReset').addEventListener('click', () => {
         const b = $('bReset');
         if (performance.now() - resetArmed > 3000) {
           resetArmed = performance.now();
-          b.textContent = 'Tap again to erase deliveries and map';
+          b.textContent = 'Tap again to erase your career';
           return;
         }
-        this.state = { deliveries: 0, towers: {}, odo: 0, done: false };
-        this.maps.revealed.fill(0);
-        this.maps.fogDirty = true;
-        this.maps.reveal(this.W.loc.garage.x, this.W.loc.garage.z, 70);
-        this.scenery.setDelivered(0);
-        for (const v of this.vehicles) {
-          v.reset();
-          v.setLoaded(false);
-          this.spawn(v, true);
+        this.P.wipe();
+        try {
+          location.reload();
+        } catch (e) {
+          /* ignore */
         }
-        this.save();
-        b.textContent = 'Reset progress';
-        this.closeMenu();
-        this.hud.toast('Progress reset. A fresh season begins.', 'good');
       });
       for (const segId of ['qualSeg', 'qualSeg2']) {
-        $(segId).querySelectorAll('button').forEach((b) =>
-          b.addEventListener('click', () => {
-            this.setQuality(b.dataset.q);
-          })
-        );
+        $(segId).querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.setQuality(b.dataset.q)));
       }
       $('sndSeg').querySelectorAll('button').forEach((b) =>
         b.addEventListener('click', () => {
@@ -346,21 +473,30 @@
           this.syncSeg();
         })
       );
+      $('wxSeg').querySelectorAll('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          this.P.s.weather = b.dataset.w === 'on';
+          this.syncSeg();
+        })
+      );
       $('bDone').addEventListener('click', () => {
         $('done').classList.add('hidden');
         this.paused = false;
+        this.last = performance.now();
       });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
-          this.save();
+          if (this.playing) this.save();
           if (this.audio.ctx) this.audio.ctx.suspend();
         } else if (this.audio.ctx && this.playing) this.audio.ctx.resume();
       });
+      window.addEventListener('pagehide', () => this.playing && this.save());
       this.syncSeg();
     }
     syncSeg() {
       for (const segId of ['qualSeg', 'qualSeg2']) $(segId).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.q === this.qName));
       $('sndSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.s === 'off') === this.audio.muted));
+      $('wxSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.w === 'on') === this.P.s.weather));
     }
     setQuality(name) {
       if (!QUALITY[name]) return;
@@ -371,7 +507,7 @@
       this.pr = Math.min(window.devicePixelRatio || 1, q.pr);
       this.renderer.setPixelRatio(this.pr);
       this.resize();
-      this.scene.fog.density = q.fog;
+      this.scenery.setFogDensity(q.fog);
       const r = this.renderer;
       if (r.shadowMap.enabled !== q.shadows) {
         r.shadowMap.enabled = q.shadows;
@@ -389,11 +525,7 @@
         }
       }
       for (const c of this.scenery.cells) c.mesh.castShadow = q.shadows && q.treeShadows;
-      for (const [, e] of this.scenery.grass) {
-        this.scene.remove(e.mesh);
-        e.mesh.geometry.dispose();
-      }
-      this.scenery.grass.clear();
+      this.scenery.clearGrass();
       this.syncSeg();
     }
 
@@ -402,7 +534,7 @@
       $('hud').classList.remove('hidden');
       this.playing = true;
       this.audio.start();
-      this.cam.yaw = this.vehicles[0].yaw() + Math.PI;
+      this.cam.yaw = this.v.yaw() + Math.PI;
       this.cam.init = false;
       if (isTouch) {
         const de = document.documentElement;
@@ -420,9 +552,9 @@
           /* fullscreen refused */
         }
       }
-      const s = this.state;
-      if (!s.towers.towerW) this.hud.toast('Take the Marten up to the West watchtower to map the valley', 'good', 6000);
-      else this.hud.toast('Welcome back. ' + s.deliveries + ' of ' + GOAL + ' loads delivered.', 'good', 5000);
+      const c = this.P.tracked();
+      if (!Object.keys(this.P.s.done).length) this.hud.toast('Take the Marten to the West watchtower. Open the menu for contracts.', 'good', 6500);
+      else if (c) this.hud.toast('Welcome back. Tracking: ' + c.title, 'good', 5000);
     }
 
     key(code) {
@@ -433,13 +565,15 @@
       if (map[code]) this.toggle(map[code]);
       else if (code === 'KeyV') this.switchVehicle();
       else if (code === 'KeyR') {
-        this.vehicles[this.active].recover();
+        this.cancelTrial('Trial cancelled: truck recovered');
+        this.v.recover();
         this.hud.toast('Recovered', 'good');
-      } else if (code === 'Enter') this.doAction();
+      } else if (code === 'Enter') this.doAction(0);
+      else if (code === 'Backslash') this.doAction(1);
     }
     toggle(what) {
       if (!this.playing || this.paused) return;
-      const v = this.vehicles[this.active];
+      const v = this.v;
       if (what === 'awd') {
         v.awd = !v.awd;
         if (!this.hints.awd) {
@@ -447,16 +581,20 @@
           this.hud.toast(v.awd ? 'AWD on: front axle driven, uses more fuel' : 'AWD off: rear wheels only');
         }
       } else if (what === 'diff') {
+        if (!v.spec.diffLock) {
+          this.hud.toast(`The ${v.base.name} has open diffs. Fit locking diffs at the garage.`, 'warn');
+          return;
+        }
         v.diff = !v.diff;
         if (v.diff) {
           let om = 0,
             n = 0;
           for (const w of v.wheels)
             if (w.driven) {
-              om += w.omega;
+              om += w.omega * w.r;
               n++;
             }
-          for (const w of v.wheels) if (w.driven) w.omega = om / n;
+          for (const w of v.wheels) if (w.driven) w.omega = om / n / w.r;
         }
         if (!this.hints.diff) {
           this.hints.diff = 1;
@@ -470,10 +608,20 @@
         }
       } else if (what === 'winch') {
         if (v.winch) {
-          v.winch = null;
+          v.dropWinch();
           this.hud.toast('Winch released');
-        } else if (v.attachWinch()) this.hud.toast('Winch hooked. Hold Reel in and give it gas', 'good');
-        else this.hud.toast('No tree within ' + v.spec.winch.range + ' m to hook', 'warn');
+        } else {
+          const got = v.attachWinch(this.nearbyVehicles(v, 40));
+          if (got) {
+            const st = this.P.s.stats;
+            st.winches++;
+            if (st.winches >= 25) this.P.unlock('winch25');
+            if (got instanceof DR.Vehicle) {
+              got.awake = 1;
+              this.hud.toast(`Winch hooked to the ${got.base.name}. Reel in to pull.`, 'good');
+            } else this.hud.toast('Winch hooked. Hold Reel in and give it gas', 'good');
+          } else this.hud.toast('No tree or truck within ' + v.spec.winch.range + ' m to hook', 'warn');
+        }
       } else if (what === 'lights') {
         v.lights = !v.lights;
       } else if (what === 'cam') {
@@ -483,20 +631,27 @@
     }
     switchVehicle() {
       if (!this.playing || this.paused) return;
-      this.activate(1 - this.active);
+      const n = this.fleet.length;
+      for (let k = 1; k < n; k++) {
+        const i = (this.active + k) % n;
+        if (this.fleet[i].owned) return this.activate(i);
+      }
     }
     activate(i) {
-      if (i === this.active) return;
-      const old = this.vehicles[this.active];
-      old.vel.set(0, 0, 0);
-      old.angVel.set(0, 0, 0);
+      if (i === this.active || !this.fleet[i]) return;
+      this.cancelTrial('Trial cancelled: you switched trucks');
+      const old = this.v;
+      old.awake = 1;
+      old.still = 0;
+      this.actionJob = null;
       this.active = i;
       this.attachSpot();
-      const v = this.vehicles[i];
+      const v = this.v;
+      v.awake = 1;
       this.cam.yaw = v.yaw() + Math.PI;
       this.cam.init = false;
       this.input.clear();
-      this.hud.toast('Now driving the ' + v.spec.name, 'good');
+      this.hud.toast('Now driving the ' + v.base.name, 'good');
     }
 
     // ---------------- menu ----------------
@@ -505,185 +660,267 @@
       this.paused = true;
       this.input.clear();
       $('menu').classList.remove('hidden');
-      this.refreshMenu();
+      this.menu.render();
     }
     closeMenu() {
       $('menu').classList.add('hidden');
       this.paused = false;
       this.last = performance.now();
     }
-    refreshMenu() {
-      const obj = this.objective();
-      this.maps.drawBig(this.vehicles, this.active, obj && obj.target);
-      const s = this.state;
-      const items = [
-        ['Scout the West watchtower', !!s.towers.towerW],
-        ['Scout the South watchtower', !!s.towers.towerS],
-        ['Deliver logs from the Log yard to the Sawmill: ' + Math.min(s.deliveries, GOAL) + ' of ' + GOAL, s.deliveries >= GOAL],
-      ];
-      const ul = $('objList');
-      ul.textContent = '';
-      let cur = false;
-      for (const [text, done] of items) {
-        const li = document.createElement('li');
-        li.textContent = text;
-        if (done) li.className = 'done';
-        else if (!cur) {
-          li.className = 'cur';
-          cur = true;
-        }
-        ul.appendChild(li);
+    drawBigMap() {
+      this.maps.drawBig(this.mapData());
+    }
+    mapData() {
+      const marks = [];
+      const P = this.P,
+        L = this.W.loc;
+      const tr = P.tracked();
+      for (const c of P.active()) {
+        const hi = c === tr;
+        if (c.from) marks.push({ loc: L[c.from], hi });
+        if (c.to) marks.push({ loc: L[c.to], hi });
       }
-      const vc = $('vcards');
-      vc.textContent = '';
-      this.vehicles.forEach((v, i) => {
-        const d = document.createElement('div');
-        d.className = 'vcard' + (i === this.active ? ' on' : '');
-        const b = document.createElement('b');
-        b.textContent = v.spec.name;
-        const p = document.createElement('p');
-        p.textContent = v.spec.role;
-        const st = document.createElement('p');
-        st.textContent = `Fuel ${Math.round((v.fuel / v.spec.fuelCap) * 100)}% · Damage ${Math.round((v.damage / v.spec.dmgMax) * 100)}%` + (v.loaded ? ' · loaded' : '');
-        d.append(b, p, st);
-        if (i !== this.active) {
-          const btn = document.createElement('button');
-          btn.className = 'btn';
-          btn.textContent = 'Drive this one';
-          btn.addEventListener('click', () => {
-            this.activate(i);
-            this.closeMenu();
-          });
-          d.appendChild(btn);
-        } else {
-          const tag = document.createElement('p');
-          tag.textContent = 'Driving now';
-          d.appendChild(tag);
-        }
-        vc.appendChild(d);
-      });
+      if (this.trial) marks.push({ loc: L[this.trial.def.to], hi: true });
+      const extra = this.fleet.filter((v) => !v.owned && v !== this.v).map((v) => ({ x: v.pos.x, z: v.pos.z, yaw: v.yaw(), hi: tr && tr.veh === v.id, always: tr && tr.veh === v.id }));
+      const caches = this.W.caches.map((c) => ({ x: c.x, z: c.z, found: !!P.s.caches[c.id] }));
+      const vehicles = this.fleet.filter((v) => v.owned || v === this.v);
+      return { vehicles, active: vehicles.indexOf(this.v), marks, caches, extra };
     }
 
-    // ---------------- objectives & zones ----------------
+    // ---------------- objectives, zones and actions ----------------
     objective() {
-      const s = this.state,
-        L = this.W.loc;
-      if (!s.towers.towerW) return { text: 'Scout the West watchtower', target: L.towerW };
-      if (!s.towers.towerS) return { text: 'Scout the South watchtower', target: L.towerS };
-      if (s.deliveries < GOAL) {
-        const b = this.vehicles[1];
-        if (!b.loaded) return { text: (this.active === 0 ? 'Switch to the Bison, then load' : 'Load') + ` logs at the Log yard (${s.deliveries}/${GOAL})`, target: L.logyard };
-        return { text: `Haul the logs to the Sawmill (${s.deliveries}/${GOAL})`, target: L.sawmill };
+      const P = this.P,
+        L = this.W.loc,
+        v = this.v;
+      if (this.trial) return { text: `${this.trial.def.title}: reach the ${L[this.trial.def.to].name}`, target: L[this.trial.def.to] };
+      if (!v.owned) return { text: `Drive the ${v.base.name} to the Garage`, target: L.garage };
+      let c = P.tracked();
+      // a loaded truck is steered to whichever contract wants its cargo
+      if (v.cargo.n && !(c && c.type === 'deliver' && c.kind === v.cargo.kind)) {
+        const o = P.active().find((x) => x.type === 'deliver' && x.kind === v.cargo.kind && P.progressOf(x) < x.n);
+        if (o) c = o;
       }
-      return null;
+      if (!c) return { text: 'Free roam', sub: 'Hunt caches and medals' };
+      if (c.type === 'scout') return { text: `Reach the ${L[c.to].name}`, target: L[c.to] };
+      if (c.type === 'recover') {
+        const o = this.fleet.find((x) => x.id === c.veh && !x.owned);
+        return o ? { text: `Find the ${o.base.name}`, target: { x: o.pos.x, z: o.pos.z } } : { text: c.title };
+      }
+      const nm = DR.CARGO[c.kind].name,
+        pg = `${P.progressOf(c)}/${c.n}`;
+      if (v.cargo.n && v.cargo.kind === c.kind) return { text: `Deliver ${nm.toLowerCase()} to the ${L[c.to].name} (${pg})`, target: L[c.to] };
+      if (v.capacityFor(c.kind) > 0) return { text: `Load ${nm.toLowerCase()} at the ${L[c.from].name} (${pg})`, target: L[c.from] };
+      const fits = this.fleet.filter((o) => o.owned && o.capacityFor(c.kind) > 0).map((o) => o.base.name.split(' ')[0]);
+      return { text: `${nm} need a bigger truck (${pg})`, target: L[c.from], sub: fits.length ? 'Switch to: ' + fits.join(', ') : 'Buy one at the garage' };
     }
     zoneOf(v) {
-      for (const l of this.W.locations) if (Math.hypot(v.pos.x - l.x, v.pos.z - l.z) < l.r + 1) return l;
+      for (const l of this.W.locations) if (Math.hypot(v.pos.x - l.x, v.pos.z - l.z) < l.r + 1.5) return l;
       return null;
     }
-    actionFor(v, zone) {
-      if (!zone) return null;
-      const sp = v.spec;
-      if (zone.id === 'garage' && (v.damage > 0.5 || v.fuel < sp.fuelCap - 0.5 || v.mud > 0.2)) return { id: 'repair', text: 'Repair, refuel and wash', time: 1.6 };
-      if (zone.id === 'fuel' && v.fuel < sp.fuelCap - 0.5) return { id: 'refuel', text: 'Refuel', time: 1.4 };
-      if (zone.id === 'logyard' && sp.cargo && !v.loaded) return { id: 'load', text: 'Load logs', time: 2.2 };
-      if (zone.id === 'sawmill' && v.loaded) return { id: 'unload', text: 'Deliver logs', time: 2.2 };
-      return null;
+    actionsFor(v, zone) {
+      const out = [];
+      const P = this.P,
+        sp = v.spec;
+      if (this.trial) return out;
+      // take over an abandoned truck parked nearby
+      for (const o of this.fleet) {
+        if (o === v || o.owned) continue;
+        if (o.pos.distanceTo(v.pos) < v.spec.bound + o.spec.bound + 4) out.push({ id: 'take', veh: o, text: `Take the wheel: ${o.base.name}`, time: 0.5 });
+      }
+      if (zone) {
+        const c = v.cargo;
+        if (c.n && P.wanted(c.kind, zone.id) > 0) out.push({ id: 'deliver', text: `Deliver ${kindName(c.kind)} (${Math.min(c.n, P.wanted(c.kind, zone.id))})`, time: 1.1, unit: true });
+        const k = zone.produces;
+        const needed = k && P.active().some((o) => o.type === 'deliver' && o.kind === k && o.to !== zone.id && P.progressOf(o) < o.n);
+        if (needed && v.capacityFor(k) > 0 && (!c.n || c.kind === k) && c.n < v.capacityFor(k)) out.push({ id: 'load', kind: k, text: `Load ${kindName(k)} (${c.n}/${v.capacityFor(k)})`, time: 1.3, unit: true });
+        if (zone.service === 'full' && (v.damage > 0.5 || v.fuel < sp.fuelCap - 0.5 || v.mud > 0.25)) out.push({ id: 'service', text: `Repair & refuel ${DR.fmtMoney(this.serviceCost(v, true))}`, time: 1.6 });
+        else if (zone.service && v.fuel < sp.fuelCap - 0.5) out.push({ id: 'refuel', text: `Refuel ${DR.fmtMoney(this.serviceCost(v, false))}`, time: 1.4 });
+        if (c.n && c.kind === k) out.push({ id: 'unload', text: 'Unload', time: 0.9, unit: true, alt: true });
+        // one trial button at a time: the first without gold yet (the menu lists them all)
+        const t = v.owned && P.trialsAt(zone.id).find((x) => P.s.medals[x.id] !== 0);
+        if (t) out.push({ id: 'trial', t, text: `Trial: ${t.title}`, time: 0.3, alt: true });
+      }
+      return out.slice(0, 2);
     }
-    doAction() {
-      if (!this.playing || this.paused || this.actionJob || !this.curAction) return;
-      const v = this.vehicles[this.active];
+    serviceCost(v, full) {
+      const fuel = Math.max(0, v.spec.fuelCap - v.fuel) * 0.4;
+      const fix = full ? (v.damage / v.spec.dmgMax) * 600 : 0;
+      return Math.round(fuel + fix);
+    }
+    doAction(i) {
+      if (!this.playing || this.paused || this.actionJob) return;
+      const a = this.curActions && this.curActions[i];
+      if (!a) return;
+      const v = this.v;
       if (Math.abs(v.speedF) > 1.5) {
         this.hud.toast('Stop the truck first', 'warn');
         return;
       }
-      this.actionJob = { a: this.curAction, t: 0, v };
+      if (a.id === 'load') v.haulDmg0 = v.cargo.n ? v.haulDmg0 : v.damage;
+      this.actionJob = { a, t: 0, v, zone: this.zone };
     }
+    // returns true when a unit-by-unit action should keep going
     finishAction(job) {
       const v = job.v,
-        s = this.state;
-      const id = job.a.id;
-      if (id === 'repair') {
+        P = this.P,
+        a = job.a,
+        zone = this.zone;
+      if (a.id === 'service') {
+        const cost = P.spend(this.serviceCost(v, true));
         v.damage = 0;
         v.fuel = v.spec.fuelCap;
         v.mud = 0.02;
         v.flooded = 0;
-        this.hud.toast('Repaired, refuelled and hosed down', 'good');
-      } else if (id === 'refuel') {
+        for (const w of v.wheels) w.clog = 0;
+        this.hud.toast(`Repaired, refuelled and hosed down${cost ? ' · ' + DR.fmtMoney(cost) : ''}`, 'good');
+      } else if (a.id === 'refuel') {
+        const cost = P.spend(this.serviceCost(v, false));
         v.fuel = v.spec.fuelCap;
-        this.hud.toast('Tank full', 'good');
-      } else if (id === 'load') {
-        v.setLoaded(true);
-        this.hud.toast('Logs loaded: 4.2 t on the bed. Take it slow.', 'good');
-      } else if (id === 'unload') {
-        v.setLoaded(false);
-        s.deliveries++;
-        this.scenery.setDelivered(s.deliveries);
+        this.hud.toast(`Tank full${cost ? ' · ' + DR.fmtMoney(cost) : ''}`, 'good');
+      } else if (a.id === 'load') {
+        v.setCargo(a.kind, v.cargo.n + 1);
+        this.audio.thud(2.5);
+        if (v.cargo.n >= v.capacityFor(a.kind)) {
+          this.hud.toast(`Loaded ${v.cargo.n} × ${kindName(a.kind)}. Drive gently.`, 'good');
+          return false;
+        }
+        return true;
+      } else if (a.id === 'unload') {
+        v.setCargo(v.cargo.kind, v.cargo.n - 1);
+        return v.cargo.n > 0;
+      } else if (a.id === 'deliver') {
+        const kind = v.cargo.kind;
+        const careful = v.damage - (v.haulDmg0 === undefined ? v.damage : v.haulDmg0) < v.spec.dmgMax * 0.03;
+        const c = P.deliverUnit(kind, zone.id, careful);
+        if (!c) return false;
+        v.setCargo(kind, v.cargo.n - 1);
+        if (kind === 'logs' && zone.id === 'sawmill') {
+          P.s.stats.sawLogs = (P.s.stats.sawLogs || 0) + 1;
+          this.scenery.setDelivered(P.s.stats.sawLogs);
+        }
         this.audio.chime();
-        if (s.deliveries >= GOAL && !s.done) {
-          s.done = true;
-          $('doneTxt').textContent = `All ${GOAL} loads reached the sawmill. You drove ${(s.odo / 1000).toFixed(1)} km of taiga. The trucks are yours to keep exploring.`;
+        this.save();
+        return v.cargo.n > 0 && P.wanted(kind, zone.id) > 0;
+      } else if (a.id === 'take') {
+        this.activate(this.fleet.indexOf(a.veh));
+        this.hud.toast(`The ${a.veh.base.name} is low on fuel and battered. Nurse it to the garage.`, 'warn', 5000);
+      } else if (a.id === 'trial') {
+        this.startTrial(a.t);
+      }
+      this.save();
+      return false;
+    }
+    startTrial(t) {
+      const v = this.v;
+      if (!v.owned) return;
+      this.trial = { def: t, time: 0, v };
+      this.audio.chime();
+      this.hud.popup(t.title, [`Reach the ${this.W.loc[t.to].name}`, `Gold ${t.medals[0]} s · Silver ${t.medals[1]} s · Bronze ${t.medals[2]} s`], 'medal');
+    }
+    cancelTrial(msg) {
+      if (!this.trial) return;
+      this.trial = null;
+      if (msg) this.hud.toast(msg, 'warn');
+    }
+    onProgress(e) {
+      const H = this.hud;
+      if (e.type === 'reward') {
+        if (e.label.startsWith('Achievement')) return;
+        if (e.big) H.popup(e.label, [`+${DR.fmtMoney(e.money)}  ·  +${e.xp} XP`]);
+        else H.toast(`+${DR.fmtMoney(e.money)}${e.xp ? ' · +' + e.xp + ' XP' : ''} · ${e.label}`, 'good', 3200);
+        this.audio.chime();
+      } else if (e.type === 'rank') {
+        H.popup(`Rank ${e.rank}`, [e.name, 'New trucks, upgrades and contracts may be open'], 'rank');
+      } else if (e.type === 'ach') {
+        H.popup(e.a.name, ['Achievement unlocked', e.a.desc, '+$250 · +60 XP'], 'ach');
+      } else if (e.type === 'opened') {
+        for (const c of e.list) H.toast('New contract: ' + c.title, 'good', 4500);
+      } else if (e.type === 'scouted') {
+        this.maps.reveal(e.loc.x, e.loc.z, e.loc.reveal || 120);
+        H.toast(`${e.loc.name} reached. The map around it is revealed.`, 'good', 4500);
+      } else if (e.type === 'contract') {
+        if (DR.CONTRACTS.every((c) => this.P.isDone(c.id))) {
+          $('doneTxt').textContent = `Every contract in the valley is done. You drove ${this.P.s.stats.km.toFixed(1)} km and delivered ${this.P.s.stats.delivered} loads. Keep chasing medals, caches and achievements.`;
           $('done').classList.remove('hidden');
           this.paused = true;
           this.input.clear();
-        } else this.hud.toast(`Delivered! ${s.deliveries} of ${GOAL} loads`, 'good', 4500);
+        }
       }
-      this.save();
+      this.hud.career(this.P);
     }
 
     logic(dt, v) {
-      const s = this.state,
-        W = this.W;
-      s.odo += Math.abs(v.speedF) * dt;
-      // towers
-      for (const l of W.locations) {
-        if (!l.tower || s.towers[l.id]) continue;
-        if (Math.hypot(v.pos.x - l.x, v.pos.z - l.z) < l.r + 2) {
-          s.towers[l.id] = 1;
-          this.maps.reveal(l.x, l.z, l.reveal);
-          this.audio.chime();
-          this.hud.toast(l.name + ' reached. The map around it is revealed.', 'good', 5000);
-          this.save();
+      const P = this.P,
+        W = this.W,
+        st = P.s.stats;
+      const sp = Math.abs(v.speedF);
+      st.km += (sp * dt) / 1000;
+      // zones: scouting, recovery, trials
+      const zone = this.zoneOf(v);
+      if (zone !== this.zone) {
+        this.zone = zone;
+        if (zone) {
+          if (v.owned) P.reached(zone.id);
+          if (!v.owned && zone.id === 'garage') {
+            v.owned = true;
+            P.addVehicle(v.id);
+            P.recovered(v.id);
+            this.hud.toast(`The ${v.base.name} joins your fleet`, 'good', 5000);
+            this.save();
+          }
         }
       }
-      // zones & action button
-      const zone = this.zoneOf(v);
-      const act = this.actionFor(v, zone);
-      this.curAction = act;
-      const btn = $('action');
+      // towers count even when the truck stops short of the ring
+      for (const l of W.locations) if (l.scout && !P.s.scouted[l.id] && v.owned && Math.hypot(v.pos.x - l.x, v.pos.z - l.z) < l.r + 4) P.reached(l.id);
+      if (this.trial) {
+        const t = this.trial;
+        t.time += dt;
+        if (zone && zone.id === t.def.to) {
+          const res = P.finishTrial(t.def, t.time);
+          this.trial = null;
+          if (!res.paid) this.hud.popup(t.def.title, [DR.fmtTime(t.time) + (res.best ? '  ·  new best' : ''), res.medal >= 0 ? DR.MEDALS[res.medal] + ' pace' : 'No medal this time'], 'medal');
+          this.save();
+        } else if (t.time > 900) this.cancelTrial('Trial timed out');
+      }
+      // supply caches
+      this.cacheT = (this.cacheT || 0) - dt;
+      if (this.cacheT <= 0) {
+        this.cacheT = 0.25;
+        for (const c of W.caches) {
+          if (P.s.caches[c.id]) continue;
+          if (Math.abs(c.x - v.pos.x) < 5 && Math.abs(c.z - v.pos.z) < 5 && Math.hypot(c.x - v.pos.x, c.z - v.pos.z) < v.spec.bound * 0.6 + 2.5) {
+            P.foundCache(c.id, W.caches.length);
+            this.scenery.setCacheFound(c.id);
+          }
+        }
+      }
+      // actions
+      const acts = this.actionsFor(v, zone);
+      this.curActions = acts;
+      let shown = acts;
       if (this.actionJob) {
         const j = this.actionJob;
         j.t += dt;
-        if (Math.abs(v.speedF) > 1.5 || j.v !== v) {
-          this.actionJob = null;
-        } else if (j.t >= j.a.time) {
-          this.actionJob = null;
-          this.finishAction(j);
+        if (Math.abs(v.speedF) > 1.5 || j.v !== v || j.zone !== zone) this.actionJob = null;
+        else if (j.t >= j.a.time) {
+          const again = this.finishAction(j);
+          this.actionJob = again ? { a: j.a, t: 0, v, zone } : null;
         }
+        if (this.actionJob) shown = [Object.assign({}, this.actionJob.a, { text: this.actionJob.a.text.replace(/\s*\(.*\)$/, '') + '…', prog: this.actionJob.t / this.actionJob.a.time })];
       }
-      if (act) {
-        btn.classList.remove('hidden');
-        const label = this.actionJob ? act.text + '…' : act.text;
-        if (btn.dataset.l !== label) {
-          btn.dataset.l = label;
-          btn.textContent = label;
-          const p = document.createElement('div');
-          p.className = 'prog';
-          btn.appendChild(p);
-        }
-        btn.lastChild.style.width = this.actionJob ? (this.actionJob.t / act.time) * 100 + '%' : '0';
-      } else if (!btn.classList.contains('hidden')) {
-        btn.classList.add('hidden');
-        btn.dataset.l = '';
-      }
-      if (zone && zone.id === 'logyard' && !v.spec.cargo && !this.hints.cargo) {
-        this.hints.cargo = 1;
-        this.hud.toast('Only the Bison 6x6 can carry logs. Tap Switch.', 'warn', 5000);
-      }
-      // warnings
+      this.hud.actions(shown);
+      // warnings and gameplay checks
       const up = new V3(0, 1, 0).applyQuaternion(v.quat);
       this.rollT = up.y < 0.35 ? this.rollT + dt : 0;
-      const tryingNoGo = (this.input.gas > 0.4 || this.input.brake > 0.4) && Math.abs(v.speedF) < 0.5;
+      if (this.rollT > 1.0 && v.cargo.n) {
+        v.setCargo(null, 0);
+        this.hud.toast('The load spilled! Cargo lost.', 'warn', 4500);
+      }
+      if (v.submerged > 0.5 && v.flooded < 0.05) P.unlock('deep');
+      if (v.mud >= 0.99) P.unlock('muddy');
+      if (st.km >= 25) P.unlock('marathon');
+      if (v.winch && v.winch.veh && v.winch.tension > 1000) P.unlock('tow');
+      const tryingNoGo = (this.input.gas > 0.4 || this.input.brake > 0.4) && sp < 0.5;
       this.stuckT = tryingNoGo ? this.stuckT + dt : Math.max(0, this.stuckT - dt * 2);
       let warn = '',
         bad = false;
@@ -702,12 +939,13 @@
       } else if (this.stuckT > 2.5) {
         const tips = [];
         if (!v.awd) tips.push('AWD');
-        if (!v.diff) tips.push('Diff lock');
+        if (!v.diff && v.spec.diffLock) tips.push('Diff lock');
         if (v.gear === 'A') tips.push('Low gear');
         tips.push('Winch');
         warn = 'Stuck? Try ' + tips.slice(0, 3).join(', ');
-      } else if (v.fuel / v.spec.fuelCap < 0.12) warn = 'Low fuel';
-      else if (zone && !act && zone.id === 'sawmill' && !v.loaded && v.spec.cargo) warn = 'Load logs at the Log yard first';
+      } else if (v.clog > 0.6) warn = 'Tyres clogged with mud. Ease off or find firm ground';
+      else if (v.fuel / v.spec.fuelCap < 0.12) warn = 'Low fuel';
+      else if (zone && zone.produces && !v.cargo.n && v.capacityFor(zone.produces) === 0 && P.active().some((c) => c.kind === zone.produces)) warn = `The ${v.base.name} cannot carry ${kindName(zone.produces)}`;
       this.hud.warn(warn, bad);
       if (v.impact > 0) {
         this.cam.shake = Math.min(1.2, v.impact / 6);
@@ -721,14 +959,40 @@
       this.saveT += dt;
       if (this.saveT > 20) {
         this.saveT = 0;
+        if (this.maps.revealedPct() >= 0.75) P.unlock('map75');
         this.save();
+      }
+    }
+
+    // ---------------- physics for the whole fleet ----------------
+    physics(dt, ctl, settleAll) {
+      const W = this.W,
+        act = this.v;
+      const dyn = (this._dyn = this._dyn || []);
+      dyn.length = 0;
+      for (const o of this.fleet) dyn.push(o.asCollider());
+      W.dynamic = dyn;
+      act.step(dt, ctl);
+      const idle = this._idle || (this._idle = { gas: 0, brake: 0, steer: 0, off: true });
+      const towed = this._towed || (this._towed = { gas: 0, brake: 0, steer: 0, off: true, neutral: true });
+      for (const o of this.fleet) {
+        if (o === act) continue;
+        const near = settleAll || Math.abs(o.pos.x - act.pos.x) + Math.abs(o.pos.z - act.pos.z) < 160;
+        if (!near) continue;
+        if (!(o.awake || o.towedBy || o.winch || settleAll)) continue;
+        o.step(dt, o.towedBy ? towed : idle);
+        if (o.vel.lengthSq() < 0.004 && o.angVel.lengthSq() < 0.004 && !o.towedBy) {
+          o.still += dt;
+          if (o.still > 1.5) o.awake = 0;
+        } else o.still = 0;
       }
     }
 
     effects(dt, v) {
       const P = this.particles,
         sp = v.spec,
-        M = DR.MAT;
+        M = DR.MAT,
+        W = this.W;
       const up = new V3(0, 1, 0).applyQuaternion(v.quat);
       let splash = 0;
       for (const w of v.wheels) {
@@ -738,55 +1002,39 @@
           spd = Math.abs(w.vLong);
         const dirS = Math.sign(w.omega) || 1;
         if (w.water || v.submerged > 0.05) {
+          const wl = W.waterAt(w.cp.x, w.cp.z);
           const amt = (spd + sl) * 0.5 * dt * 30;
           splash += Math.min(1, (spd + sl) * 0.15);
-          for (let k = 0; k < Math.min(4, amt); k++) {
-            if (Math.random() > amt - k) break;
-            P.emit(w.cp.x, this.W.waterY + 0.05, w.cp.z, w.side.x * (Math.random() - 0.5) * 3 - w.fw.x * dirS * 1.5, 1.5 + Math.random() * 2.8, w.side.z * (Math.random() - 0.5) * 3 - w.fw.z * dirS * 1.5, 0xd2d8d3, 0.5, 0.32 + Math.random() * 0.2, 0.8, { grav: 7, drag: 0.6 });
-          }
-        } else if (soft || w.mat === M.DIRT || w.mat === M.MOSS || w.mat === M.GRASS) {
-          const amt = (soft ? 1 : 0.3) * (Math.max(0, sl - 0.7) * 0.9 + (soft ? spd * 0.12 : 0)) * dt * 30;
-          if (soft) splash += Math.min(1, sl * 0.12);
+          const muddy = wl > W.waterY + 0.3;
           for (let k = 0; k < Math.min(5, amt); k++) {
             if (Math.random() > amt - k) break;
+            P.emit(w.cp.x, wl + 0.05, w.cp.z, w.side.x * (Math.random() - 0.5) * 3 - w.fw.x * dirS * 1.5, 1.5 + Math.random() * 2.8 + spd * 0.25, w.side.z * (Math.random() - 0.5) * 3 - w.fw.z * dirS * 1.5, muddy ? 0x9a8a6a : 0xd2d8d3, 0.5, 0.32 + Math.random() * 0.2, 0.8, { grav: 7, drag: 0.6 });
+          }
+          // ripples ring outward on the surface
+          if (spd > 1 && Math.random() < dt * 8) P.emit(w.cp.x, wl + 0.03, w.cp.z, 0, 0, 0, muddy ? 0x8a7a5a : 0xcfd6d2, 0.35, 0.4, 0.9, { grav: 0, drag: 0, grow: 3.2 });
+        } else if (soft || w.mat === M.DIRT || w.mat === M.MOSS || w.mat === M.GRASS || w.mat === M.SNOW) {
+          const amt = (soft ? 1 : 0.3) * (Math.max(0, sl - 0.7) * 0.9 + (soft ? spd * 0.12 : 0)) * dt * 30;
+          if (soft) splash += Math.min(1, sl * 0.12);
+          const snow = w.mat === M.SNOW;
+          for (let k = 0; k < Math.min(6, amt); k++) {
+            if (Math.random() > amt - k) break;
             const kick = Math.min(sl, 7) * 0.55;
+            // mud clumps fly off the tread tangent, bigger when the tyres are clogged
             P.emit(
-              w.cp.x - w.fw.x * dirS * sp.wheelR * 0.6, w.cp.y + 0.15, w.cp.z - w.fw.z * dirS * sp.wheelR * 0.6,
+              w.cp.x - w.fw.x * dirS * w.r * 0.6, w.cp.y + 0.15, w.cp.z - w.fw.z * dirS * w.r * 0.6,
               -w.fw.x * dirS * kick + (Math.random() - 0.5) * 1.6, 1.4 + Math.random() * 2.6 + kick * 0.25, -w.fw.z * dirS * kick + (Math.random() - 0.5) * 1.6,
-              soft ? 0x35281b : 0x56473a, 0.95, 0.1 + Math.random() * 0.12, 1.1, { grav: 9.8, drag: 0.3 }
+              snow ? 0xe8eae8 : soft ? 0x35281b : 0x56473a, 0.95, 0.1 + Math.random() * 0.12 + (w.clog || 0) * 0.08, 1.1, { grav: 9.8, drag: 0.3 }
             );
           }
-          if (!soft && spd > 7 && Math.random() < 0.25) P.emit(w.cp.x, w.cp.y + 0.3, w.cp.z, (Math.random() - 0.5), 0.6, (Math.random() - 0.5), 0xb3a588, 0.16, 0.8, 1.6, { grav: -0.1, drag: 1.5, grow: 1.4 });
+          if (!soft && spd > 7 && Math.random() < 0.25) P.emit(w.cp.x, w.cp.y + 0.3, w.cp.z, Math.random() - 0.5, 0.6, Math.random() - 0.5, snow ? 0xf2f2f0 : 0xb3a588, 0.16, 0.8, 1.6, { grav: -0.1, drag: 1.5, grow: 1.4 });
         }
       }
       if (v.rpm > 0 && Math.random() < 0.25 + v.thr * 0.7) {
         const e = v.toWorld(sp.exhaust, new V3());
-        P.emit(e.x, e.y, e.z, up.x * 0.8 + (Math.random() - 0.5) * 0.3, 0.6 + v.thr * 0.8, up.z * 0.8 + (Math.random() - 0.5) * 0.3, 0x3f3f3b, 0.12 + v.thr * 0.2, 0.22, 1.3, { grav: -0.5, drag: 1.4, grow: 1.3 });
+        const puff = v.thr > 0.8 && Math.random() < 0.2;
+        P.emit(e.x, e.y, e.z, up.x * 0.8 + (Math.random() - 0.5) * 0.3, 0.6 + v.thr * 0.8, up.z * 0.8 + (Math.random() - 0.5) * 0.3, puff ? 0x24241f : 0x3f3f3b, 0.12 + v.thr * 0.2 + (puff ? 0.15 : 0), 0.22, 1.3, { grav: -0.5, drag: 1.4, grow: 1.3 });
       }
       return splash;
-    }
-
-    syncModel(v, alpha, dt, active) {
-      const m = v.model,
-        g = m.group;
-      if (active) {
-        g.position.lerpVectors(v.prevPos, v.pos, alpha);
-        g.quaternion.slerpQuaternions(v.prevQuat, v.quat, alpha);
-      } else {
-        g.position.copy(v.pos);
-        g.quaternion.copy(v.quat);
-      }
-      for (let i = 0; i < v.wheels.length; i++) {
-        const w = v.wheels[i],
-          p = m.wheels[i];
-        p.position.set(w.x, w.y - w.s, w.z);
-        if (active) w.spin = (w.spin + w.omega * dt) % (Math.PI * 2);
-        p.rotation.set(w.spin, w.steerA, 0);
-      }
-      m.U.mud.value = v.mud;
-      m.mats.lens.emissiveIntensity = v.lights ? 3 : 0.12;
-      m.mats.tail.emissiveIntensity = active && this.input.brake > 0.1 ? 2.2 : v.lights ? 0.9 : 0.2;
-      if (m.cargo) m.cargo.visible = v.loaded;
     }
 
     loop(t) {
@@ -796,32 +1044,45 @@
       if (!(dt > 0)) dt = 1 / 60;
       dt = Math.min(dt, 0.05);
       this.t += dt;
-      const v = this.vehicles[this.active];
-      const other = this.vehicles[1 - this.active];
+      const v = this.v;
       this.input.update(dt);
       const run = this.playing && !this.paused;
       let alpha = 1;
       if (run) {
         const ctl = { gas: this.input.gas, brake: this.input.brake, steer: this.input.steer, reel: this.input.reel, handbrake: this.input.handbrake };
-        this.W.dynamic = [other.asCollider()];
         this.acc += dt;
         let n = 0;
         while (this.acc >= DT && n < 5) {
-          v.step(DT, ctl);
+          this.physics(DT, ctl, false);
           this.acc -= DT;
           n++;
         }
         if (n >= 5) this.acc = 0;
         alpha = this.acc / DT;
         this.logic(dt, v);
+        this.weather.update(dt, this.P.s.weather);
       }
-      this.syncModel(v, alpha, run ? dt : 0, true);
-      this.syncModel(other, 1, 0, false);
+      const o = { brake: this.input.brake > 0.1, reeling: run && v.winch && this.input.reel };
+      for (const f of this.fleet) {
+        const g = f.model.group;
+        if (f === v) {
+          g.position.lerpVectors(f.prevPos, f.pos, alpha);
+          g.quaternion.slerpQuaternions(f.prevQuat, f.quat, alpha);
+        } else {
+          g.position.copy(f.pos);
+          g.quaternion.copy(f.quat);
+        }
+        const near = f === v || f.pos.distanceTo(v.pos) < 140;
+        g.visible = near;
+        if (near) f.model.update(f, run ? dt : 0, this.t, f === v ? o : null);
+      }
       this.spot.intensity = v.lights ? 160 : 0;
       this.cam.update(dt, v, !this.playing);
       const splash = run ? this.effects(dt, v) : 0;
       this.particles.update(dt, this.T);
+      this.scenery.setWeather(this.weather.rain, this.weather.wet);
       this.scenery.update(dt, this.camera, v.model.group.position);
+      this.hud.tick(dt);
       this.hintT -= dt;
       if (this.hintT < 0) {
         this.hintT = 0.3;
@@ -832,21 +1093,32 @@
           this.hintAnchor = this.W.findAnchor(ap.x, ap.y, ap.z, v.spec.winch.range, f.x, f.z);
         }
         if (this.playing) {
-          this.maps.reveal(v.pos.x, v.pos.z, 48);
+          this.maps.reveal(v.pos.x, v.pos.z, 52);
           const obj = this.objective();
-          const hi = obj ? [obj.target.id] : [];
+          const hi = [];
+          const c = this.P.tracked();
+          if (this.trial) hi.push(this.trial.def.to);
+          else if (!v.owned) hi.push('garage');
+          else if (c) {
+            const loaded = v.cargo.n ? this.P.active().find((x) => x.type === 'deliver' && x.kind === v.cargo.kind) : null;
+            if (loaded) hi.push(loaded.to);
+            else if (c.type === 'deliver') hi.push(c.from);
+            else if (c.to) hi.push(c.to);
+          }
           this.scenery.highlight(hi);
           this.curObj = obj;
         }
       }
       this.rope.update(v, this.hintAnchor, this.t);
-      this.audio.update(v, splash, run && v.winch && this.input.reel);
+      this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain);
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;
-        this.hud.update(v, this.cam.mode === 1 ? v.yaw() + Math.PI : this.cam.yaw, this.curObj, v.pos);
+        const camYaw = this.cam.mode === 1 ? v.yaw() + Math.PI : this.cam.yaw;
+        this.hud.update(v, camYaw, this.curObj, v.pos);
+        this.hud.trial(this.trial);
         this.miniT = (this.miniT || 0) + 1;
-        if (this.miniT % 2 === 0) this.maps.drawMini(v.pos, this.cam.mode === 1 ? v.yaw() + Math.PI : this.cam.yaw, this.vehicles, this.active, this.curObj && this.curObj.target);
+        if (this.miniT % 2 === 0) this.maps.drawMini(v.pos, camYaw, this.mapData());
       }
       // dynamic resolution keeps phones near 60 fps
       this.fpsT += dt;

@@ -266,7 +266,7 @@
       cdA: 3.2,
       winch: { force: 120000, range: 24, speed: 1.0, pt: [0, -0.1, 4.12] },
       intake: [-1.22, 2.55, 1.75],
-      exhaust: [1.2, 2.3, 1.05],
+      exhaust: [1.05, 2.45, 0.05],
       lightPt: [0, 0.45, 4.05],
       seat: [0.5, 1.95, 1.75],
       chassis: [
@@ -608,6 +608,7 @@
         W = this.world,
         m = this.mass;
       const rain = DR.weather ? DR.weather.wet : 0;
+      this._dt = dt;
       this.prevPos.copy(this.pos);
       this.prevQuat.copy(this.quat);
       up.set(0, 1, 0).applyQuaternion(this.quat);
@@ -1132,6 +1133,12 @@
           const j = -(c.owner ? 0.6 : 1.15) * vn * me;
           tF.copy(n).multiplyScalar(j);
           this.impulse(tF, P);
+          // push back on the other truck (applied as a force on its next step)
+          if (c.owner) {
+            tF.multiplyScalar(-1 / (this._dt || 1 / 120));
+            c.owner.addExternal(tF, P);
+            c.owner.awake = 2;
+          }
           this.pointVel(P, v);
           v.addScaledVector(n, -v.dot(n));
           const vt = v.length();

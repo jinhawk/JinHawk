@@ -157,7 +157,12 @@
       this.grass = new Map();
       this.grassDirty = new Set();
       this.markers = {};
+      this.caches = [];
       this.time = 0;
+      this.GN = Math.ceil(world.size / 32);
+      this.rain = 0;
+      this.wet = 0;
+      this.fogBase = quality.fog;
     }
 
     build() {
@@ -189,11 +194,13 @@
           a1 = Math.floor((i1 * c) / 32),
           b0 = Math.floor((j0 * c) / 32),
           b1 = Math.floor((j1 * c) / 32);
-        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) self.grassDirty.add(b * 16 + a);
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) self.grassDirty.add(b * self.GN + a);
       };
       this.buildForest();
       this.buildStructures();
       this.buildWater();
+      this.buildCaches();
+      this.buildRain();
     }
 
     buildSky() {
@@ -296,8 +303,8 @@
     buildGrassCell(key) {
       const W = this.W,
         T = this.T;
-      const cx = key % 16,
-        cz = Math.floor(key / 16);
+      const cx = key % this.GN,
+        cz = Math.floor(key / this.GN);
       const r = DR.rng(key * 7919 + 13);
       const pos = [],
         col = [];
@@ -311,6 +318,7 @@
         const a = r(),
           b = r(),
           c = r();
+        if (x >= W.size || z >= W.size) continue;
         const k = T.idxAt(x, z);
         const m = T.mat[k];
         let p = m === M.GRASS ? 0.75 : m === M.MOSS ? 0.4 : m === M.MUD ? 0.12 : m === M.GRAVEL ? 0.1 : 0.03;
@@ -319,7 +327,7 @@
         else if (rd < 9) p = Math.min(1, p * 1.4);
         if (a > p || T.trk[k] > 12 || T.H0[k] - T.H[k] > 0.03) continue;
         const y = T.height(x, z);
-        if (y < W.waterY + 0.05) continue;
+        if (y < W.waterAt(x, z) + 0.05) continue;
         const blades = 4 + ((b * 3) | 0);
         const hgt = 0.3 + c * 0.45;
         const tip = b < 0.5 ? tipA : tipB;
@@ -395,11 +403,15 @@
       sign('SAWMILL', L.sawmill.x - 7, L.sawmill.y + 4.2, L.sawmill.z - 5.45, 0, 6);
       sign('FUEL DEPOT', L.fuel.x + 10.5, L.fuel.y + 2.0, L.fuel.z + 6.45, 0, 3);
       sign('LOG YARD', L.logyard.x + 14, L.logyard.y + 2.0, L.logyard.z + 0.65, 0, 3);
+      sign('QUARRY', L.quarry.x - 9, L.quarry.y + 2.0, L.quarry.z + 9.35, Math.PI, 3.2);
+      sign('BIRCH FARM', L.farm.x - 13, L.farm.y + 4.3, L.farm.z + 8.85, Math.PI, 4.6);
+      sign('LUMBER CAMP', L.lumber.x - 6, L.lumber.y + 2.2, L.lumber.z + 11.7, Math.PI, 3.8);
+      sign('RELAY', L.relay.x + 5, L.relay.y + 2.0, L.relay.z - 4.15, 0, 3);
       // zone beacons
       const beam = beamTexture();
       for (const l of W.locations) {
         const g = new THREE.Group();
-        const color = l.tower ? 0x8fe3d0 : 0xffb35c;
+        const color = l.tower || l.scout ? 0x8fe3d0 : 0xffb35c;
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(l.r - 0.35, l.r, 56),
           new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })
@@ -433,8 +445,114 @@
         this.logPiles.push(m);
       }
     }
+    // the sawmill's log pile grows with every load of logs delivered there
     setDelivered(n) {
-      this.logPiles.forEach((m, i) => (m.visible = i < n * 4));
+      this.logPiles.forEach((m, i) => (m.visible = i < n * 2));
+    }
+
+    // supply caches: a crate with a flag that waves; opened crates stay as an empty pallet
+    buildCaches() {
+      const W = this.W;
+      const crateG = new THREE.BoxGeometry(0.9, 0.7, 0.9);
+      const lidG = new THREE.BoxGeometry(0.96, 0.1, 0.96);
+      const poleG = new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6);
+      const flagG = new THREE.PlaneGeometry(0.75, 0.45, 4, 1);
+      flagG.translate(0.375, 0, 0);
+      const palletG = new THREE.BoxGeometry(1.1, 0.14, 1.1);
+      const wood = new THREE.MeshLambertMaterial({ color: DR.col(0x8a6a3e) });
+      const dark = new THREE.MeshLambertMaterial({ color: DR.col(0x4e3a24) });
+      const pole = new THREE.MeshLambertMaterial({ color: DR.col(0x9a9a92) });
+      const flag = new THREE.MeshBasicMaterial({ color: DR.col(0xffb35c), side: THREE.DoubleSide, fog: true });
+      for (const c of W.caches) {
+        const g = new THREE.Group();
+        const pal = new THREE.Mesh(palletG, dark);
+        pal.position.y = 0.07;
+        const crate = new THREE.Mesh(crateG, wood);
+        crate.position.y = 0.5;
+        const lid = new THREE.Mesh(lidG, dark);
+        lid.position.y = 0.88;
+        const p = new THREE.Mesh(poleG, pole);
+        p.position.set(0.5, 1.3, 0.5);
+        const f = new THREE.Mesh(flagG, flag);
+        f.position.set(0.5, 2.35, 0.5);
+        crate.castShadow = pal.castShadow = true;
+        g.add(pal, crate, lid, p, f);
+        g.position.set(c.x, this.T.height(c.x, c.z) - 0.05, c.z);
+        g.rotation.y = DR.hash2(c.id, 3) * 6.28;
+        g.userData = { crate, lid, pole: p, flag: f, found: false, ph: c.id * 1.7 };
+        g.visible = false;
+        this.scene.add(g);
+        this.caches[c.id] = g;
+      }
+    }
+    setCacheFound(id) {
+      const g = this.caches[id];
+      if (!g || g.userData.found) return;
+      g.userData.found = true;
+      g.userData.crate.visible = g.userData.lid.visible = g.userData.flag.visible = g.userData.pole.visible = false;
+    }
+
+    // rain streaks live in a box that wraps around the camera
+    buildRain() {
+      const n = 2200;
+      const pos = new Float32Array(n * 2 * 3),
+        end = new Float32Array(n * 2);
+      const r = DR.rng(4242);
+      for (let i = 0; i < n; i++) {
+        const x = r(),
+          y = r(),
+          z = r();
+        for (let k = 0; k < 2; k++) {
+          pos.set([x, y, z], (i * 2 + k) * 3);
+          end[i * 2 + k] = k;
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
+      this.rainU = { uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uAmt: { value: 0 }, uBox: { value: new THREE.Vector3(46, 26, 46) }, uWind: { value: new THREE.Vector2(1.6, 0.8) } };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: this.rainU,
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `uniform vec3 uCam, uBox; uniform float uTime; uniform vec2 uWind; attribute float aEnd; varying float vA;
+          void main(){
+            vec3 p = position * uBox;
+            float fall = 17.0 + position.x * 5.0;
+            p.x = mod(p.x + uWind.x * uTime - uCam.x, uBox.x) - uBox.x * 0.5 + uCam.x;
+            p.z = mod(p.z + uWind.y * uTime - uCam.z, uBox.z) - uBox.z * 0.5 + uCam.z;
+            p.y = mod(p.y - fall * uTime - uCam.y, uBox.y) - uBox.y * 0.5 + uCam.y;
+            vec3 v = vec3(uWind.x, -fall, uWind.y);
+            p -= v * 0.032 * aEnd;
+            vA = 1.0 - aEnd * 0.7;
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            vA *= smoothstep(1.0, 5.0, -mv.z) * (1.0 - smoothstep(14.0, 24.0, -mv.z));
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `uniform float uAmt; varying float vA; void main(){ gl_FragColor = vec4(0.78, 0.82, 0.86, vA * uAmt * 0.42); }`,
+      });
+      const m = (this.rainMesh = new THREE.LineSegments(g, mat));
+      m.frustumCulled = false;
+      m.visible = false;
+      m.renderOrder = 3;
+      this.scene.add(m);
+      // colours to blend between for clear and rainy skies
+      this.skyClear = { top: DR.col(SKY.top), horizon: DR.col(SKY.horizon), sun: DR.col(SKY.sun) };
+      this.skyRain = { top: DR.col(0x5d666c), horizon: DR.col(0x8c8f8a), sun: DR.col(0x6b6a64) };
+    }
+    setFogDensity(d) {
+      this.fogBase = d;
+    }
+    setWeather(rain, wet) {
+      this.rain = rain;
+      this.wet = wet;
+    }
+    clearGrass() {
+      for (const [, e] of this.grass) {
+        this.scene.remove(e.mesh);
+        e.mesh.geometry.dispose();
+      }
+      this.grass.clear();
     }
 
     buildWater() {
@@ -458,6 +576,66 @@
       m.position.set(W.size / 2, W.waterY, W.size / 2);
       m.renderOrder = 1;
       this.scene.add(m);
+      // ponds: a disc per pond traced along its real shoreline, coloured by the silt
+      const ext = W.size + 300,
+        off = W.size / 2 - ext / 2;
+      const pos = [],
+        uv = [],
+        idx = [];
+      const SEG = 40,
+        RING = 4;
+      for (const p of W.ponds) {
+        const base = pos.length / 3;
+        pos.push(p.x, p.level, p.z);
+        uv.push((p.x - off) / ext, 1 - (p.z - off) / ext);
+        for (let q = 0; q < SEG; q++) {
+          const ang = (q / SEG) * Math.PI * 2;
+          const dx = Math.cos(ang) * p.tx - Math.sin(ang) * p.tz,
+            dz = Math.cos(ang) * p.tz + Math.sin(ang) * p.tx;
+          // walk out to where the pond's shape function says the shore is
+          let lo = 0,
+            hi = p.R * 1.3;
+          for (let it = 0; it < 18; it++) {
+            const mid = (lo + hi) / 2;
+            if (W.pondE(p, p.x + dx * mid, p.z + dz * mid) < 1.06) lo = mid;
+            else hi = mid;
+          }
+          for (let k = 1; k <= RING; k++) {
+            const rr = (lo * k) / RING;
+            const x = p.x + dx * rr,
+              z = p.z + dz * rr;
+            pos.push(x, p.level, z);
+            uv.push((x - off) / ext, 1 - (z - off) / ext);
+          }
+        }
+        for (let q = 0; q < SEG; q++) {
+          const a = base + 1 + q * RING,
+            b = base + 1 + ((q + 1) % SEG) * RING;
+          idx.push(base, b, a);
+          for (let k = 0; k < RING - 1; k++) idx.push(a + k, b + k, b + k + 1, a + k, b + k + 1, a + k + 1);
+        }
+      }
+      if (pos.length) {
+        const g2 = new THREE.BufferGeometry();
+        g2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g2.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g2.setIndex(idx);
+        g2.computeVertexNormals();
+        const pm = new THREE.MeshStandardMaterial({
+          color: DR.col(0x4a3f2c),
+          roughness: 0.14,
+          metalness: 0.03,
+          transparent: true,
+          opacity: 0.92,
+          normalMap: nt,
+          normalScale: new THREE.Vector2(0.22, 0.22),
+          envMapIntensity: 0.6,
+        });
+        this.pondMesh = new THREE.Mesh(g2, pm);
+        this.pondMesh.renderOrder = 1;
+        this.pondMesh.receiveShadow = this.q.shadows;
+        this.scene.add(this.pondMesh);
+      }
     }
 
     // per-frame: LOD, culling, grass streaming, sun follow, water flow
@@ -479,13 +657,13 @@
       if (q.grassDensity > 0) {
         const R = q.grassDist;
         const a0 = Math.max(0, Math.floor((fx - R) / 32)),
-          a1 = Math.min(15, Math.floor((fx + R) / 32));
+          a1 = Math.min(this.GN - 1, Math.floor((fx + R) / 32));
         const b0 = Math.max(0, Math.floor((fz - R) / 32)),
-          b1 = Math.min(15, Math.floor((fz + R) / 32));
+          b1 = Math.min(this.GN - 1, Math.floor((fz + R) / 32));
         let built = 0;
         for (let b = b0; b <= b1; b++)
           for (let a = a0; a <= a1; a++) {
-            const key = b * 16 + a;
+            const key = b * this.GN + a;
             const d = Math.hypot((a + 0.5) * 32 - fx, (b + 0.5) * 32 - fz);
             if (d > R + 23) continue;
             let e = this.grass.get(key);
@@ -503,8 +681,8 @@
             }
           }
         for (const [key, e] of this.grass) {
-          const a = key % 16,
-            b = Math.floor(key / 16);
+          const a = key % this.GN,
+            b = Math.floor(key / this.GN);
           const d = Math.hypot((a + 0.5) * 32 - fx, (b + 0.5) * 32 - fz);
           e.mesh.visible = d < R + 23;
           if (d > R + 90) {
@@ -522,6 +700,13 @@
       sun.target.position.set(sx, focus.y, sz);
       sun.position.copy(sun.target.position).addScaledVector(this.sunDir, 140);
       this.sky.position.copy(cam.position);
+      this.updateWeather(dt, cam);
+      for (const g of this.caches) {
+        if (!g) continue;
+        const d = Math.abs(g.position.x - fx) + Math.abs(g.position.z - fz);
+        g.visible = d < 150;
+        if (g.visible && !g.userData.found) g.userData.flag.rotation.y = Math.sin(this.time * 2.2 + g.userData.ph) * 0.35;
+      }
       this.waterTex.offset.y -= dt * 0.012;
       this.waterTex.offset.x += dt * 0.003;
       for (const id in this.markers) {
@@ -533,6 +718,26 @@
         mk.userData.col.visible = near > 0.01;
         mk.userData.ring.material.opacity = mk.userData.hi ? 0.7 : 0.25;
       }
+    }
+    updateWeather(dt, cam) {
+      const rain = this.rain;
+      const U = this.sky.material.uniforms;
+      const a = this.skyClear,
+        b = this.skyRain;
+      U.top.value.copy(a.top).lerp(b.top, rain);
+      U.horizon.value.copy(a.horizon).lerp(b.horizon, rain);
+      U.sunCol.value.copy(a.sun).lerp(b.sun, rain);
+      this.scene.fog.color.copy(U.horizon.value);
+      this.scene.background.copy(U.horizon.value);
+      this.scene.fog.density = this.fogBase * (1 + rain * 0.7);
+      this.sun.intensity = 2.4 - rain * 1.55;
+      this.terrainMat.userData.uRain.value = this.wet;
+      this.rainU.uAmt.value = DR.smooth(0.05, 0.6, rain);
+      this.rainU.uTime.value = this.time;
+      this.rainU.uCam.value.copy(cam.position);
+      const on = rain > 0.05 && this.q.rain > 0;
+      this.rainMesh.visible = on;
+      if (on) this.rainMesh.geometry.setDrawRange(0, Math.min(2200, this.q.rain) * 2);
     }
     highlight(ids) {
       for (const id in this.markers) this.markers[id].userData.hi = ids.includes(id);

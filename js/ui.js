@@ -185,11 +185,20 @@
   }
   DR.Input = Input;
 
+
   // ---------------- maps ----------------
+  const fmtMoney = (n) => '$' + Math.round(n).toLocaleString('en-US');
+  DR.fmtMoney = fmtMoney;
+  DR.fmtTime = (t) => {
+    const m = Math.floor(t / 60),
+      s = t - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+  };
   class Maps {
     constructor(world) {
       this.W = world;
-      this.FN = 64;
+      this.S = world.size;
+      this.FN = 96;
       this.revealed = new Uint8Array(this.FN * this.FN);
       this.fogDirty = true;
       this.base = this.renderBase();
@@ -201,27 +210,32 @@
     renderBase() {
       const W = this.W,
         T = W.T,
-        N = 512;
+        N = 512,
+        S = this.S,
+        k = S / N;
       const c = document.createElement('canvas');
       c.width = c.height = N;
       const ctx = c.getContext('2d');
       const img = ctx.createImageData(N, N);
-      const cols = [[118, 112, 66], [150, 128, 96], [86, 70, 50], [66, 52, 38], [140, 136, 126], [128, 120, 100], [86, 90, 52]];
+      const cols = [[118, 112, 66], [150, 128, 96], [86, 70, 50], [66, 52, 38], [140, 136, 126], [128, 120, 100], [86, 90, 52], [228, 230, 226]];
       for (let y = 0; y < N; y++)
         for (let x = 0; x < N; x++) {
-          const wx = x + 0.5,
-            wz = y + 0.5;
+          const wx = (x + 0.5) * k,
+            wz = (y + 0.5) * k;
           const h = T.height(wx, wz);
           const m = T.matAt(wx, wz);
-          const shade = DR.clamp(1 + (T.height(wx - 1, wz) - T.height(wx + 1, wz)) * 0.22 + (T.height(wx, wz - 1) - h) * 0.22, 0.55, 1.4);
-          let r = cols[m][0] * shade,
-            g = cols[m][1] * shade,
-            b = cols[m][2] * shade;
-          if (h < W.waterY) {
-            const d = Math.min(3, W.waterY - h);
-            r = 78 - d * 12;
-            g = 98 - d * 10;
-            b = 104 - d * 6;
+          const shade = DR.clamp(1 + (T.height(wx - k, wz) - T.height(wx + k, wz)) * 0.16 + (T.height(wx, wz - k) - h) * 0.16, 0.5, 1.45);
+          const cc = cols[m] || cols[0];
+          let r = cc[0] * shade,
+            g = cc[1] * shade,
+            b = cc[2] * shade;
+          const wl = W.waterAt(wx, wz);
+          if (h < wl) {
+            const d = Math.min(3, wl - h);
+            const pond = wl > W.waterY + 0.5;
+            r = (pond ? 92 : 78) - d * 12;
+            g = (pond ? 92 : 98) - d * 10;
+            b = (pond ? 80 : 104) - d * 6;
           }
           const o = (y * N + x) * 4;
           img.data[o] = r;
@@ -230,14 +244,14 @@
           img.data[o + 3] = 255;
         }
       ctx.putImageData(img, 0, 0);
-      ctx.fillStyle = 'rgba(30,44,24,0.55)';
-      for (const t of W.trees) ctx.fillRect(t.x - 1, t.z - 1, 2.2, 2.2);
+      ctx.scale(1 / k, 1 / k);
+      ctx.fillStyle = 'rgba(30,44,24,0.5)';
+      for (const t of W.trees) ctx.fillRect(t.x - 1.2, t.z - 1.2, 2.4, 2.4);
       ctx.lineCap = ctx.lineJoin = 'round';
       for (const road of W.roads) {
-        ctx.strokeStyle = road.type === 1 ? 'rgba(232,212,170,0.85)' : 'rgba(232,212,170,0.55)';
-        ctx.lineWidth = road.type === 1 ? 3.2 : 2;
-        if (road.type === 2) ctx.setLineDash([4, 3]);
-        else ctx.setLineDash([]);
+        ctx.strokeStyle = road.type === 1 ? 'rgba(232,212,170,0.85)' : road.type === 3 ? 'rgba(210,205,190,0.85)' : 'rgba(232,212,170,0.55)';
+        ctx.lineWidth = road.type === 1 ? 4.2 : 3;
+        ctx.setLineDash(road.type === 2 ? [6, 4] : []);
         ctx.beginPath();
         road.path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)));
         ctx.stroke();
@@ -246,13 +260,13 @@
       ctx.fillStyle = 'rgba(60,40,22,0.75)';
       for (const p of W.pits) {
         ctx.beginPath();
-        ctx.arc(p.x, p.z, p.deep ? 4.5 : 3.2, 0, 6.283);
+        ctx.arc(p.x, p.z, p.deep ? 5.5 : 4, 0, 6.283);
         ctx.fill();
       }
       return c;
     }
     reveal(x, z, r) {
-      const cs = 512 / this.FN;
+      const cs = this.S / this.FN;
       const a0 = Math.max(0, Math.floor((x - r) / cs)),
         a1 = Math.min(this.FN - 1, Math.floor((x + r) / cs));
       const b0 = Math.max(0, Math.floor((z - r) / cs)),
@@ -271,6 +285,27 @@
       for (const v of this.revealed) n += v;
       return n / this.revealed.length;
     }
+    encode() {
+      let bin = '';
+      for (let i = 0; i < this.revealed.length; i += 8) {
+        let byte = 0;
+        for (let j = 0; j < 8; j++) if (this.revealed[i + j]) byte |= 1 << j;
+        bin += String.fromCharCode(byte);
+      }
+      return btoa(bin);
+    }
+    decode(str) {
+      try {
+        const bin = atob(str);
+        for (let i = 0; i < bin.length; i++) {
+          const byte = bin.charCodeAt(i);
+          for (let j = 0; j < 8; j++) if (i * 8 + j < this.revealed.length) this.revealed[i * 8 + j] = (byte >> j) & 1;
+        }
+        this.fogDirty = true;
+      } catch (e) {
+        /* ignore a bad save */
+      }
+    }
     updateFog() {
       if (!this.fogDirty) return;
       this.fogDirty = false;
@@ -284,15 +319,16 @@
       }
       ctx.putImageData(img, 0, 0);
     }
-    icon(ctx, l, s, hi) {
+    icon(ctx, l, s, hi, dim) {
       ctx.save();
       ctx.translate(l.x, l.z);
       ctx.scale(s, s);
-      ctx.fillStyle = l.tower ? '#8fe3d0' : '#ffb35c';
+      ctx.globalAlpha = dim ? 0.55 : 1;
+      ctx.fillStyle = l.tower || l.scout ? '#8fe3d0' : '#ffb35c';
       ctx.strokeStyle = '#1b1d17';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      if (l.tower) {
+      if (l.tower || l.scout) {
         ctx.moveTo(0, -8);
         ctx.lineTo(7, 6);
         ctx.lineTo(-7, 6);
@@ -307,7 +343,7 @@
         ctx.arc(0, 0, 12, 0, 6.283);
         ctx.stroke();
       }
-      if (!l.tower) {
+      if (!l.tower && !l.scout) {
         ctx.fillStyle = '#1b1d17';
         ctx.font = '700 10px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
@@ -334,14 +370,76 @@
       ctx.stroke();
       ctx.restore();
     }
-    drawMini(focus, camYaw, vehicles, active, target) {
+    pin(ctx, x, z, s, col, text) {
+      ctx.save();
+      ctx.translate(x, z);
+      ctx.scale(s, s);
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1b1d17';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.rect(-4.5, -4.5, 9, 9);
+      ctx.fill();
+      ctx.stroke();
+      if (text) {
+        ctx.fillStyle = '#1b1d17';
+        ctx.font = '700 8px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 0, 0.5);
+      }
+      ctx.restore();
+    }
+    isRevealed(x, z) {
+      const cs = this.S / this.FN;
+      return !!this.revealed[DR.clamp(Math.floor(z / cs), 0, this.FN - 1) * this.FN + DR.clamp(Math.floor(x / cs), 0, this.FN - 1)];
+    }
+    // o: { vehicles, active, target, marks: [{loc, hi}], caches: [{x,z,found}], extra: [{x,z,yaw,label}] }
+    drawLayer(ctx, o, s, big) {
+      const W = this.W;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.base, 0, 0, this.S, this.S);
+      ctx.drawImage(this.fog, 0, 0, this.S, this.S);
+      if (o.caches)
+        for (const c of o.caches) {
+          if (!c.found && !this.isRevealed(c.x, c.z)) continue;
+          if (c.found) this.pin(ctx, c.x, c.z, s * 0.8, '#8fe3d0', '');
+          else if (big) this.pin(ctx, c.x, c.z, s * 0.8, 'rgba(241,238,228,0.55)', '?');
+        }
+      const marks = new Map((o.marks || []).map((m) => [m.loc, m]));
+      for (const l of W.locations) {
+        const mk = marks.get(l);
+        const vis = this.isRevealed(l.x, l.z) || mk;
+        if (!vis) continue;
+        this.icon(ctx, l, s, mk && mk.hi, !mk && big);
+        if (big) {
+          ctx.fillStyle = '#f1eee4';
+          ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+          ctx.lineWidth = 3;
+          ctx.textAlign = 'center';
+          ctx.font = '600 11px "Barlow Condensed", sans-serif';
+          ctx.strokeText(l.name, l.x, l.z + 20);
+          ctx.fillText(l.name, l.x, l.z + 20);
+        }
+      }
+      for (const e of o.extra || []) {
+        if (!e.always && !this.isRevealed(e.x, e.z)) continue;
+        this.arrow(ctx, e.x, e.z, e.yaw, s * 0.9, e.hi ? '#ffb35c' : '#b9b5a6');
+      }
+      o.vehicles.forEach((v, i) => {
+        if (i !== o.active) this.arrow(ctx, v.pos.x, v.pos.z, v.yaw(), s * (big ? 1 : 0.8), '#d9d3c4');
+      });
+      const av = o.vehicles[o.active];
+      this.arrow(ctx, av.pos.x, av.pos.z, av.yaw(), s * 1.3, '#ff8a3d');
+    }
+    drawMini(focus, camYaw, o) {
       this.updateFog();
       const cv = this.mini;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const S = Math.round(cv.clientWidth * dpr) || 112;
       if (cv.width !== S) cv.width = cv.height = S;
       const ctx = cv.getContext('2d');
-      const range = 95;
+      const range = 110;
       const sc = S / 2 / range;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#16170f';
@@ -351,56 +449,26 @@
       ctx.arc(S / 2, S / 2, S / 2, 0, 6.283);
       ctx.clip();
       ctx.translate(S / 2, S / 2);
-      // camera forward points up: camera yaw -> heading
-      const heading = camYaw;
-      ctx.rotate(heading);
+      ctx.rotate(camYaw);
       ctx.scale(sc, sc);
       ctx.translate(-focus.x, -focus.z);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this.base, 0, 0);
-      ctx.drawImage(this.fog, 0, 0, 512, 512);
-      for (const l of this.W.locations) if (this.isRevealed(l.x, l.z) || target === l) this.icon(ctx, l, 1.4 / sc / 1.6, target === l);
-      vehicles.forEach((v, i) => {
-        if (i !== active) this.arrow(ctx, v.pos.x, v.pos.z, v.yaw(), 1 / sc, '#d9d3c4');
-      });
-      const av = vehicles[active];
-      this.arrow(ctx, av.pos.x, av.pos.z, av.yaw(), 1.3 / sc, '#ff8a3d');
+      this.drawLayer(ctx, o, 1.4 / sc / 1.6, false);
       ctx.restore();
       ctx.fillStyle = '#f1eee4';
       ctx.font = `700 ${Math.round(11 * dpr)}px "Barlow Condensed", sans-serif`;
       ctx.textAlign = 'center';
-      // north marker on the rim
-      const nx = S / 2 + Math.sin(heading) * (S / 2 - 8 * dpr),
-        ny = S / 2 - Math.cos(heading) * (S / 2 - 8 * dpr);
+      const nx = S / 2 + Math.sin(camYaw) * (S / 2 - 8 * dpr),
+        ny = S / 2 - Math.cos(camYaw) * (S / 2 - 8 * dpr);
       ctx.fillText('N', nx, ny + 4 * dpr);
     }
-    isRevealed(x, z) {
-      const cs = 512 / this.FN;
-      return !!this.revealed[DR.clamp(Math.floor(z / cs), 0, this.FN - 1) * this.FN + DR.clamp(Math.floor(x / cs), 0, this.FN - 1)];
-    }
-    drawBig(vehicles, active, target) {
+    drawBig(o) {
       this.updateFog();
       const cv = this.big,
         S = cv.width;
       const ctx = cv.getContext('2d');
-      const k = S / 512;
+      const k = S / this.S;
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      ctx.drawImage(this.base, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this.fog, 0, 0, 512, 512);
-      ctx.font = '600 11px "Barlow Condensed", sans-serif';
-      for (const l of this.W.locations) {
-        const vis = this.isRevealed(l.x, l.z) || target === l;
-        if (!vis) continue;
-        this.icon(ctx, l, 1, target === l);
-        ctx.fillStyle = '#f1eee4';
-        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-        ctx.lineWidth = 3;
-        ctx.textAlign = 'center';
-        ctx.strokeText(l.name, l.x, l.z + 20);
-        ctx.fillText(l.name, l.x, l.z + 20);
-      }
-      vehicles.forEach((v, i) => this.arrow(ctx, v.pos.x, v.pos.z, v.yaw(), i === active ? 1.3 : 1, i === active ? '#ff8a3d' : '#d9d3c4'));
+      this.drawLayer(ctx, o, 1, true);
     }
   }
   DR.Maps = Maps;
@@ -409,10 +477,11 @@
   class HUD {
     constructor() {
       this.el = {};
-      for (const id of ['vName', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tLight']) this.el[id] = $(id);
+      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup']) this.el[id] = $(id);
       this.buildCompass();
       this.cache = {};
-      this.toastList = [];
+      this.popQ = [];
+      this.popT = 0;
     }
     buildCompass() {
       const s = this.el.compStrip;
@@ -439,7 +508,9 @@
     update(v, camYaw, objective, focusPos) {
       const e = this.el,
         sp = v.spec;
-      this.set('name', e.vName, sp.name + (v.loaded ? '  ·  logs' : ''));
+      this.set('name', e.vName, sp.name);
+      const c = v.cargo;
+      this.set('cargo', e.vCargo, c && c.n ? `${c.n} × ${DR.CARGO[c.kind].name.toLowerCase()}` : sp.cap ? 'Empty' : '');
       const fp = v.fuel / sp.fuelCap;
       this.set('fuelW', e.fuelBar, `scaleX(${fp.toFixed(3)})`, 'transform');
       this.set('fuelC', e.fuelBar, fp < 0.15 ? '#ff5a4a' : '#cfe08a', 'background');
@@ -452,11 +523,11 @@
       this.set('gearBtn', e.gearBtnTxt, v.gear === 'A' ? 'Auto' : v.gear === 'L' ? 'Low' : 'Rev');
       this.pressed(e.tAwd, v.awd);
       this.pressed(e.tDiff, v.diff);
+      e.tDiff.disabled = !sp.diffLock;
       this.pressed(e.tWinch, !!v.winch);
       this.pressed(e.tLight, v.lights);
       e.tReel.classList.toggle('hidden', !v.winch);
       // compass: camYaw is the camera's orbit angle, so it looks the opposite way.
-      // world north is -z; bearing = atan2(dx, -dz)
       const fwdX = -Math.sin(camYaw),
         fwdZ = -Math.cos(camYaw);
       const bearing = ((Math.atan2(fwdX, -fwdZ) * 180) / Math.PI + 360) % 360;
@@ -475,9 +546,47 @@
         this.set('objD', e.objD, d < 15 ? 'You are here' : Math.round(d) + ' m');
       } else {
         e.compObj.style.display = 'none';
-        this.set('objD', e.objD, '');
+        this.set('objD', e.objD, objective && objective.sub ? objective.sub : '');
       }
       this.set('objT', e.objT, objective ? objective.text : 'Free roam');
+    }
+    career(p) {
+      const r = p.rankInfo();
+      this.set('rank', this.el.rankTxt, 'R' + r.rank);
+      this.set('xp', this.el.xpBar, `scaleX(${r.frac.toFixed(3)})`, 'transform');
+      this.set('money', this.el.moneyTxt, fmtMoney(p.s.money));
+    }
+    trial(t) {
+      const e = this.el;
+      e.trial.classList.toggle('hidden', !t);
+      if (!t) return;
+      this.set('trialT', e.trialT, DR.fmtTime(t.time));
+      const m = t.def.medals.findIndex((x) => t.time <= x);
+      this.set('trialM', e.trialM, m >= 0 ? `${t.def.title} · ${DR.MEDALS[m]} pace` : `${t.def.title} · no medal`);
+      e.trialM.dataset.m = m;
+    }
+    // up to two context actions: [{text, prog}]
+    actions(list) {
+      for (const [i, el] of [this.el.action, this.el.action2].entries()) {
+        const a = list[i];
+        if (!a) {
+          if (!el.classList.contains('hidden')) {
+            el.classList.add('hidden');
+            el.dataset.l = '';
+          }
+          continue;
+        }
+        el.classList.remove('hidden');
+        el.classList.toggle('alt', !!a.alt);
+        if (el.dataset.l !== a.text) {
+          el.dataset.l = a.text;
+          el.textContent = a.text;
+          const p = document.createElement('div');
+          p.className = 'prog';
+          el.appendChild(p);
+        }
+        el.lastChild.style.width = (a.prog || 0) * 100 + '%';
+      }
     }
     warn(text, bad) {
       this.set('warn', this.el.warn, text || '');
@@ -490,6 +599,39 @@
       this.el.toasts.appendChild(t);
       while (this.el.toasts.children.length > 3) this.el.toasts.firstChild.remove();
       setTimeout(() => t.remove(), ms || 3800);
+    }
+    // big centre card for rewards, rank-ups and medals; queued so they never overlap
+    popup(title, lines, kind) {
+      this.popQ.push({ title, lines, kind });
+      if (this.popQ.length > 4) this.popQ.splice(1, 1);
+      if (this.popT <= 0) this.nextPopup();
+    }
+    nextPopup() {
+      const p = this.popQ.shift();
+      const el = this.el.popup;
+      if (!p) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.className = 'pop ' + (p.kind || '');
+      el.textContent = '';
+      const h = document.createElement('b');
+      h.textContent = p.title;
+      el.appendChild(h);
+      for (const l of p.lines || []) {
+        const s = document.createElement('span');
+        s.textContent = l;
+        el.appendChild(s);
+      }
+      void el.offsetWidth;
+      el.classList.add('show');
+      this.popT = p.kind === 'rank' ? 3.6 : 2.6;
+    }
+    tick(dt) {
+      if (this.popT > 0) {
+        this.popT -= dt;
+        if (this.popT <= 0) this.nextPopup();
+      }
     }
   }
   DR.HUD = HUD;
