@@ -92,6 +92,93 @@
     }
   }
 
+  // Road network graph for the route line: nodes every few metres along every road,
+  // joined where roads meet and to the camps they serve.
+  class Router {
+    constructor(W) {
+      const nodes = (this.nodes = []);
+      const add = (x, z, road) => nodes.push({ x, z, road, adj: [] }) - 1;
+      const link = (a, b) => {
+        const d = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
+        nodes[a].adj.push(b, d);
+        nodes[b].adj.push(a, d);
+      };
+      W.roads.forEach((r, ri) => {
+        const P = r.path;
+        let prev = -1;
+        for (let i = 0; i < P.length; i += 8) {
+          const k = add(P[i].x, P[i].z, ri);
+          if (prev >= 0) link(prev, k);
+          prev = k;
+        }
+        const last = P[P.length - 1];
+        const k = add(last.x, last.z, ri);
+        link(prev, k);
+      });
+      const n = nodes.length;
+      for (let a = 0; a < n; a++)
+        for (let b = a + 1; b < n; b++) {
+          if (nodes[a].road === nodes[b].road) continue;
+          if (Math.abs(nodes[a].x - nodes[b].x) < 6 && Math.abs(nodes[a].z - nodes[b].z) < 6) link(a, b);
+        }
+      this.dist = new Float64Array(n);
+      this.prev = new Int32Array(n);
+      this.done = new Uint8Array(n);
+    }
+    nearest(x, z) {
+      let best = -1,
+        bd = 1e9;
+      for (let i = 0; i < this.nodes.length; i++) {
+        const d = Math.hypot(this.nodes[i].x - x, this.nodes[i].z - z);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      }
+      return { i: best, d: bd };
+    }
+    // shortest way by road; straight line when off-road is shorter
+    route(from, to) {
+      const direct = Math.hypot(to.x - from.x, to.z - from.z);
+      const a = this.nearest(from.x, from.z),
+        b = this.nearest(to.x, to.z);
+      if (a.i < 0 || direct < 30 || a.d + b.d > direct * 0.85) return { pts: [{ x: from.x, z: from.z }, { x: to.x, z: to.z }], len: direct, road: false };
+      const N = this.nodes,
+        dist = this.dist,
+        prev = this.prev,
+        done = this.done;
+      dist.fill(1e12);
+      prev.fill(-1);
+      done.fill(0);
+      dist[a.i] = 0;
+      for (;;) {
+        let u = -1,
+          ud = 1e12;
+        for (let i = 0; i < N.length; i++)
+          if (!done[i] && dist[i] < ud) {
+            ud = dist[i];
+            u = i;
+          }
+        if (u < 0 || u === b.i) break;
+        done[u] = 1;
+        const adj = N[u].adj;
+        for (let k = 0; k < adj.length; k += 2) {
+          const nd = ud + adj[k + 1];
+          if (nd < dist[adj[k]]) {
+            dist[adj[k]] = nd;
+            prev[adj[k]] = u;
+          }
+        }
+      }
+      if (dist[b.i] >= 1e12) return { pts: [{ x: from.x, z: from.z }, { x: to.x, z: to.z }], len: direct, road: false };
+      const pts = [{ x: to.x, z: to.z }];
+      for (let u = b.i; u >= 0; u = prev[u]) pts.push(N[u]);
+      pts.push({ x: from.x, z: from.z });
+      pts.reverse();
+      return { pts, len: a.d + dist[b.i] + b.d, road: true };
+    }
+  }
+
   // Rain comes and goes; the ground stays wet for a while after it stops.
   class Weather {
     constructor() {
@@ -195,6 +282,8 @@
       this.maps = new DR.Maps(W);
       this.P = new DR.Progress(W);
       this.P.load();
+      this.P.refillJobs();
+      this.router = new Router(W);
       this.P.onEvent = (e) => this.onProgress(e);
       if (this.P.s.revealed) this.maps.decode(this.P.s.revealed);
       this.progress((steps.length + 3) / total, 'Fuelling the trucks');
@@ -352,6 +441,17 @@
       this.fleet.splice(i, 1);
       this.active = Math.max(0, this.fleet.indexOf(cur));
     }
+    // paint schemes are free and can be swapped in the garage yard
+    setLivery(v, i) {
+      if (!this.inGarage(v)) return;
+      const up = Object.assign({}, v.up, { livery: i });
+      v.applyUpgrades(up);
+      this.P.fleetEntry(v.id).up = up;
+      this.rebuildModel(v);
+      this.hud.toast(`${v.base.name}: repainted`, 'good');
+      this.save();
+      this.menu.render();
+    }
     fitUpgrade(v, slot, level) {
       const U = DR.UPGRADES[slot],
         P = this.P;
@@ -415,6 +515,14 @@
       tap('tLight', () => this.toggle('lights'));
       tap('tCam', () => this.toggle('cam'));
       tap('tSwitch', () => this.switchVehicle());
+      const horn = $('tHorn');
+      const hornOn = (on) => (e) => {
+        e.preventDefault();
+        this.input.touchHorn = on;
+        horn.classList.toggle('on', on);
+      };
+      horn.addEventListener('pointerdown', hornOn(true));
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) horn.addEventListener(ev, hornOn(false));
       tap('bMenu', () => this.openMenu());
       tap('action', () => this.doAction(0));
       tap('action2', () => this.doAction(1));
@@ -534,6 +642,7 @@
       $('hud').classList.remove('hidden');
       this.playing = true;
       this.audio.start();
+      this.audio.crank(this.v.spec.mass > 5000);
       this.cam.yaw = this.v.yaw() + Math.PI;
       this.cam.init = false;
       if (isTouch) {
@@ -651,6 +760,7 @@
       this.cam.yaw = v.yaw() + Math.PI;
       this.cam.init = false;
       this.input.clear();
+      this.audio.crank(v.spec.mass > 5000);
       this.hud.toast('Now driving the ' + v.base.name, 'good');
     }
 
@@ -684,7 +794,7 @@
       const extra = this.fleet.filter((v) => !v.owned && v !== this.v).map((v) => ({ x: v.pos.x, z: v.pos.z, yaw: v.yaw(), hi: tr && tr.veh === v.id, always: tr && tr.veh === v.id }));
       const caches = this.W.caches.map((c) => ({ x: c.x, z: c.z, found: !!P.s.caches[c.id] }));
       const vehicles = this.fleet.filter((v) => v.owned || v === this.v);
-      return { vehicles, active: vehicles.indexOf(this.v), marks, caches, extra };
+      return { vehicles, active: vehicles.indexOf(this.v), marks, caches, extra, route: this.route ? this.route.pts : null };
     }
 
     // ---------------- objectives, zones and actions ----------------
@@ -707,9 +817,10 @@
         return o ? { text: `Find the ${o.base.name}`, target: { x: o.pos.x, z: o.pos.z } } : { text: c.title };
       }
       const nm = DR.CARGO[c.kind].name,
-        pg = `${P.progressOf(c)}/${c.n}`;
-      if (v.cargo.n && v.cargo.kind === c.kind) return { text: `Deliver ${nm.toLowerCase()} to the ${L[c.to].name} (${pg})`, target: L[c.to] };
-      if (v.capacityFor(c.kind) > 0) return { text: `Load ${nm.toLowerCase()} at the ${L[c.from].name} (${pg})`, target: L[c.from] };
+        pg = `${P.progressOf(c)}/${c.n}`,
+        prog = P.progressOf(c) / c.n;
+      if (v.cargo.n && v.cargo.kind === c.kind) return { text: `Deliver ${nm.toLowerCase()} to the ${L[c.to].name} (${pg})`, target: L[c.to], prog };
+      if (v.capacityFor(c.kind) > 0) return { text: `Load ${nm.toLowerCase()} at the ${L[c.from].name} (${pg})`, target: L[c.from], prog };
       const fits = this.fleet.filter((o) => o.owned && o.capacityFor(c.kind) > 0).map((o) => o.base.name.split(' ')[0]);
       return { text: `${nm} need a bigger truck (${pg})`, target: L[c.from], sub: fits.length ? 'Switch to: ' + fits.join(', ') : 'Buy one at the garage' };
     }
@@ -834,12 +945,12 @@
       } else if (e.type === 'ach') {
         H.popup(e.a.name, ['Achievement unlocked', e.a.desc, '+$250 · +60 XP'], 'ach');
       } else if (e.type === 'opened') {
-        for (const c of e.list) H.toast('New contract: ' + c.title, 'good', 4500);
+        for (const c of e.list) H.toast((c.side ? 'New side job: ' : 'New contract: ') + c.title, 'good', 4500);
       } else if (e.type === 'scouted') {
         this.maps.reveal(e.loc.x, e.loc.z, e.loc.reveal || 120);
         H.toast(`${e.loc.name} reached. The map around it is revealed.`, 'good', 4500);
       } else if (e.type === 'contract') {
-        if (DR.CONTRACTS.every((c) => this.P.isDone(c.id))) {
+        if (!e.c.side && DR.CONTRACTS.every((c) => this.P.isDone(c.id))) {
           $('doneTxt').textContent = `Every contract in the valley is done. You drove ${this.P.s.stats.km.toFixed(1)} km and delivered ${this.P.s.stats.delivered} loads. Keep chasing medals, caches and achievements.`;
           $('done').classList.remove('hidden');
           this.paused = true;
@@ -1146,11 +1257,26 @@
             else if (c.to) hi.push(c.to);
           }
           this.scenery.highlight(hi);
+          // route along the roads to the objective, refreshed every couple of seconds
+          this.routeT = (this.routeT || 0) - 0.3;
+          const tgt = obj.target;
+          if (!tgt) this.route = null;
+          else if (this.routeT <= 0 || !this.route || this.route.tx !== tgt.x || this.route.tz !== tgt.z) {
+            this.routeT = 2;
+            this.route = this.router.route(v.pos, tgt);
+            this.route.tx = tgt.x;
+            this.route.tz = tgt.z;
+          }
+          if (this.route) {
+            this.route.pts[0] = { x: v.pos.x, z: v.pos.z };
+            obj.road = this.route.road ? this.route.len : 0;
+          }
           this.curObj = obj;
         }
       }
       this.rope.update(v, this.hintAnchor, this.t);
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
+      this.audio.horn(run && this.input.horn, v.spec.mass > 5000);
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;

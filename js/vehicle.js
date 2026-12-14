@@ -70,57 +70,57 @@
     marten: {
       id: 'marten',
       name: 'Marten 4x4',
-      role: 'Light scout wagon. Frugal and floats over soft ground. Carries one pallet of crates on the roof.',
-      mass: 1750,
-      size: [1.8, 1.6, 4.1],
-      wheelR: 0.43,
-      wheelW: 0.31,
-      Iw: 7,
-      track: 1.52,
+      role: 'Long-wheelbase expedition wagon with coil springs and live axles. Frugal, floats over soft ground, crawls over anything. Carries one pallet of crates on the roof.',
+      mass: 2050,
+      size: [1.8, 2.0, 4.6],
+      wheelR: 0.45,
+      wheelW: 0.32,
+      Iw: 8,
+      track: 1.54,
       axles: [
-        { z: 1.25, steer: 1, drive: 'awd' },
-        { z: -1.2, steer: 0, drive: 'always' },
+        { z: 1.4, steer: 1, drive: 'awd' },
+        { z: -1.4, steer: 0, drive: 'always' },
       ],
       mountY: 0.05,
-      restLen: 0.34,
-      k: 30000,
-      c: 3300,
+      restLen: 0.4,
+      k: 26000,
+      c: 3000,
       maxSteer: 0.6,
-      engine: 10500,
-      top: 20,
-      low: { mult: 2.1, top: 4.8 },
+      engine: 11800,
+      top: 21,
+      low: { mult: 2.2, top: 4.8 },
       revTop: 5,
-      brake: 2600,
+      brake: 2900,
       grip: 1.0,
-      mudGrip: 1.0,
-      fuelCap: 80,
+      mudGrip: 1.02,
+      fuelCap: 85,
       fuelIdle: 0.3,
-      fuelLoad: 2.4,
-      dmgMax: 300,
-      dmgK: 14,
+      fuelLoad: 2.5,
+      dmgMax: 320,
+      dmgK: 13,
       buoy: 0.55,
-      cdA: 1.1,
-      winch: { force: 38000, range: 22, speed: 1.3, pt: [0, -0.05, 2.15] },
-      intake: [0.6, 0.55, 1.55],
-      exhaust: [-0.6, -0.22, -2.05],
-      lightPt: [0, 0.35, 2.15],
-      seat: [0.38, 1.05, 0.15],
+      cdA: 1.25,
+      winch: { force: 40000, range: 22, speed: 1.3, pt: [0, -0.05, 2.5] },
+      intake: [-0.65, 0.55, 1.6],
+      exhaust: [0.72, -0.26, -2.2],
+      lightPt: [0, 0.32, 2.2],
+      seat: [0.4, 0.95, 0.55],
       chassis: [
-        [0.62, -0.2, 1.95], [-0.62, -0.2, 1.95], [0.62, -0.18, -1.95], [-0.62, -0.18, -1.95],
-        [0, -0.27, 1.25], [0, -0.27, -1.2], [0, -0.2, 0],
-        [0.85, 1.38, 1.4], [-0.85, 1.38, 1.4], [0.85, 1.38, -1.8], [-0.85, 1.38, -1.8],
-        [0, 0.1, 2.2], [0, 0.2, -2.1], [0.92, 0.5, 0], [-0.92, 0.5, 0],
+        [0.72, -0.22, 2.25], [-0.72, -0.22, 2.25], [0.7, -0.2, -2.34], [-0.7, -0.2, -2.34],
+        [0, -0.32, 1.4], [0, -0.32, -1.4], [0, -0.24, 0],
+        [0.86, 1.4, 1.05], [-0.86, 1.4, 1.05], [0.86, 1.4, -2.2], [-0.86, 1.4, -2.2],
+        [0, 0.45, 2.22], [0, 0.6, -2.32], [0.92, 0.5, 0], [-0.92, 0.5, 0],
       ],
-      spheres: [[0, 0.35, 1.3, 0.92], [0, 0.35, -0.05, 0.92], [0, 0.35, -1.35, 0.92]],
-      float: [[0.85, -0.15, 1.9], [-0.85, -0.15, 1.9], [0.85, -0.15, -1.9], [-0.85, -0.15, -1.9], [0.85, 0.9, 1.6], [-0.85, 0.9, 1.6], [0.85, 0.9, -1.8], [-0.85, 0.9, -1.8]],
-      cam: { dist: 8.5, h: 1.3 },
+      spheres: [[0, 0.4, 1.45, 0.95], [0, 0.4, 0, 0.95], [0, 0.4, -1.5, 0.95]],
+      float: [[0.86, -0.15, 2.0], [-0.86, -0.15, 2.0], [0.86, -0.15, -2.0], [-0.86, -0.15, -2.0], [0.86, 0.9, 1.0], [-0.86, 0.9, 1.0], [0.86, 0.9, -2.0], [-0.86, 0.9, -2.0]],
+      cam: { dist: 9, h: 1.4 },
       cap: 1,
       kinds: ['crates'],
-      bed: { y: 1.55, z: -0.95, len: 1.7, w: 1.3 },
+      bed: { y: 1.58, z: -0.7, len: 2.2, w: 1.3 },
       diffLock: true,
       price: 1500,
       rank: 1,
-      bound: 3.2,
+      bound: 3.4,
     },
     wolf: {
       id: 'wolf',
@@ -389,6 +389,7 @@
       sp.winch.range += 6;
     }
     if (up.diff) sp.diffLock = true;
+    sp.livery = up.livery || 0;
     return sp;
   };
   // which upgrade slots make sense for a vehicle
@@ -907,6 +908,16 @@
           let fl = (slip / denom) * 0.8;
           let fs = ((-w.vLat * w.meS) / dt) * 0.7;
           const Fmax = w.mu * w.N;
+          // at speed a tyre corners through a slip angle: the side force builds with the angle and
+          // saturates, so the truck understeers and slides progressively instead of being on rails
+          const vl = Math.abs(w.vLong);
+          if (vl > 2) {
+            const alpha = Math.atan2(Math.abs(w.vLat), vl);
+            const curveF = Fmax * Math.tanh(alpha / 0.1) * 1.05;
+            const k = DR.smooth(2, 5, vl);
+            const cap = DR.lerp(Math.abs(fs), Math.min(Math.abs(fs), curveF), k);
+            fs = Math.sign(fs) * cap;
+          }
           const mag = Math.hypot(fl, fs);
           if (mag > Fmax) {
             const k = Fmax / mag;

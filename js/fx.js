@@ -314,10 +314,76 @@
         this.beep.connect(beepLP);
         beepLP.connect(this.beepG);
         this.beepG.connect(master);
-        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep]) o.start();
+        // horns: a two-tone car horn and a three-trumpet air horn for the big trucks
+        this.hornCar = gain(0);
+        this.hornAir = gain(0);
+        const hlp = filt('lowpass', 2600, 0.8);
+        this.hornCar.connect(hlp);
+        const hlp2 = filt('lowpass', 1800, 0.6);
+        this.hornAir.connect(hlp2);
+        hlp.connect(master);
+        hlp2.connect(master);
+        const hornOsc = [];
+        for (const f of [415, 510]) {
+          const o = ctx.createOscillator();
+          o.type = 'square';
+          o.frequency.value = f;
+          o.connect(this.hornCar);
+          hornOsc.push(o);
+        }
+        for (const f of [185, 233, 277]) {
+          const o = ctx.createOscillator();
+          o.type = 'sawtooth';
+          o.frequency.value = f;
+          o.connect(this.hornAir);
+          hornOsc.push(o);
+        }
+        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep, ...hornOsc]) o.start();
       } catch (e) {
         this.ctx = null;
       }
+    }
+    horn(on, air) {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      this.hornCar.gain.setTargetAtTime(on && !air ? 0.05 : 0, t, on ? 0.01 : 0.03);
+      this.hornAir.gain.setTargetAtTime(on && air ? 0.07 : 0, t, on ? 0.06 : 0.12);
+    }
+    // starter motor whirr, then the engine catches
+    crank(heavy) {
+      if (!this.ctx) return;
+      const ctx = this.ctx,
+        t = ctx.currentTime;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(heavy ? 70 : 95, t);
+      o.frequency.linearRampToValueAtTime(heavy ? 85 : 120, t + 0.7);
+      const am = ctx.createOscillator();
+      am.type = 'square';
+      am.frequency.value = heavy ? 6 : 8;
+      const amg = ctx.createGain();
+      amg.gain.value = 0.02;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.035, t + 0.05);
+      g.gain.setValueAtTime(0.035, t + 0.65);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+      am.connect(amg);
+      amg.connect(g.gain);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      o.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      o.start(t);
+      am.start(t);
+      o.stop(t + 0.85);
+      am.stop(t + 0.85);
+      // the engine catches with a rev
+      this.tone('sawtooth', heavy ? 40 : 55, heavy ? 28 : 38, 0.08, 0.5, 0.7);
+      this.burst('bandpass', 250, 1, 0.08, 0.5, 0.72);
+      this.startT = t + 0.7;
     }
     setMuted(m) {
       this.muted = m;
@@ -369,7 +435,7 @@
       const cyl = heavy > 0.3 ? 6 : 4;
       const idle = 820 - heavy * 220,
         redline = 3900 - heavy * 1500;
-      const on = v.rpm > 0.01;
+      const on = v.rpm > 0.01 && t > (this.startT || 0);
       const r01 = DR.clamp((v.rpm - 0.16) / 0.99, 0, 1.1);
       const rpm = idle + r01 * (redline - idle);
       const fire = ((rpm / 60) * cyl) / 2;
@@ -381,6 +447,12 @@
       this.engG.gain.setTargetAtTime(on ? 0.07 + load * 0.09 + r01 * 0.03 : 0, t, 0.06);
       this.subG.gain.setTargetAtTime(on ? 0.05 + load * 0.05 + heavy * 0.04 : 0, t, 0.06);
       this.clatG.gain.setTargetAtTime(on ? (0.022 + load * 0.03) * (0.6 + heavy * 0.6) : 0, t, 0.05);
+      // engine brake on the big diesels: a hard staccato bark when the throttle is off at speed
+      const jake = heavy > 0.3 && on && load < 0.05 && r01 > 0.4 && Math.abs(v.speedF) > 3;
+      if (jake) {
+        this.engG.gain.setTargetAtTime(0.16 + r01 * 0.05, t, 0.08);
+        this.engLP.frequency.setTargetAtTime(1500, t, 0.08);
+      }
       this.roarBP.frequency.setTargetAtTime(110 + r01 * 220, t, 0.06);
       this.roarG.gain.setTargetAtTime(on ? load * (0.08 + r01 * 0.1) : 0, t, 0.08);
       // turbo spools up with load and revs, and blows off when the throttle snaps shut

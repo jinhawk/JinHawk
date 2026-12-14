@@ -147,7 +147,7 @@
       document.addEventListener('gesturestart', (e) => e.preventDefault());
     }
     bindKeys() {
-      const map = { KeyW: 1, ArrowUp: 1, KeyS: 1, ArrowDown: 1, KeyA: 1, ArrowLeft: 1, KeyD: 1, ArrowRight: 1, Space: 1, KeyE: 1 };
+      const map = { KeyW: 1, ArrowUp: 1, KeyS: 1, ArrowDown: 1, KeyA: 1, ArrowLeft: 1, KeyD: 1, ArrowRight: 1, Space: 1, KeyE: 1, KeyH: 1 };
       window.addEventListener('keydown', (e) => {
         if (e.repeat) return;
         if (map[e.code]) {
@@ -174,10 +174,12 @@
       this.steer = Math.abs(this.touchSteer) > Math.abs(this.kSteer) ? this.touchSteer : this.kSteer;
       this.reel = !!(this.touchReel || k.KeyE);
       this.handbrake = !!k.Space;
+      this.horn = !!(this.touchHorn || k.KeyH);
     }
     clear() {
       this.touchGas = this.touchBrake = this.touchSteer = 0;
       this.touchReel = false;
+      this.touchHorn = false;
       this.keys = {};
       for (const id of ['pGas', 'pBrake']) $(id).querySelector('i').style.height = '0';
       $('steerKnob').style.transform = '';
@@ -422,6 +424,20 @@
           ctx.fillText(l.name, l.x, l.z + 20);
         }
       }
+      if (o.route && o.route.length > 1) {
+        ctx.save();
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(20,20,16,0.7)';
+        ctx.lineWidth = s * 6;
+        ctx.beginPath();
+        o.route.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)));
+        ctx.stroke();
+        ctx.strokeStyle = '#ff9a4a';
+        ctx.lineWidth = s * 3.4;
+        ctx.setLineDash([s * 7, s * 5]);
+        ctx.stroke();
+        ctx.restore();
+      }
       for (const e of o.extra || []) {
         if (!e.always && !this.isRevealed(e.x, e.z)) continue;
         this.arrow(ctx, e.x, e.z, e.yaw, s * 0.9, e.hi ? '#ffb35c' : '#b9b5a6');
@@ -477,7 +493,7 @@
   class HUD {
     constructor() {
       this.el = {};
-      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup']) this.el[id] = $(id);
+      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn']) this.el[id] = $(id);
       this.buildCompass();
       this.cache = {};
       this.popQ = [];
@@ -520,6 +536,14 @@
       this.set('dmgT', e.dmgTxt, Math.round(dp * 100) + '%');
       this.set('spd', e.spd, String(Math.round(Math.abs(v.speedF) * 3.6)));
       this.set('gear', e.gearTxt, v.gearLabel || 'A1');
+      // rev counter arc
+      const rf = DR.clamp((v.rpm - 0.12) / 1.0, 0, 1);
+      this.set('rpm', e.rpmArc, (rf * 100).toFixed(1) + ' 100', 'strokeDasharray');
+      const red = rf > 0.86;
+      if (this.cache.red !== red) {
+        this.cache.red = red;
+        e.speed.classList.toggle('redline', red);
+      }
       this.set('gearBtn', e.gearBtnTxt, v.gear === 'A' ? 'Auto' : v.gear === 'L' ? 'Low' : 'Rev');
       this.pressed(e.tAwd, v.awd);
       this.pressed(e.tDiff, v.diff);
@@ -543,12 +567,16 @@
         this.set('cobj', e.compObj, `${x.toFixed(1)}px`, 'left');
         e.compObj.style.display = '';
         const d = Math.hypot(t.x - focusPos.x, t.z - focusPos.z);
-        this.set('objD', e.objD, d < 15 ? 'You are here' : Math.round(d) + ' m');
+        const road = objective.road;
+        this.set('objD', e.objD, d < 15 ? 'You are here' : road ? `${Math.round(road)} m by road · ${Math.round(d)} m direct` : Math.round(d) + ' m');
       } else {
         e.compObj.style.display = 'none';
         this.set('objD', e.objD, objective && objective.sub ? objective.sub : '');
       }
       this.set('objT', e.objT, objective ? objective.text : 'Free roam');
+      const pr = objective && objective.prog !== undefined ? objective.prog : -1;
+      this.set('objP', e.objBarT, pr < 0 ? 'none' : '', 'display');
+      if (pr >= 0) this.set('objB', e.objBar, `scaleX(${pr.toFixed(3)})`, 'transform');
     }
     career(p) {
       const r = p.rankInfo();

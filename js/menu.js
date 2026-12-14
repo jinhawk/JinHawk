@@ -36,6 +36,8 @@
     return 'Carries ' + parts.join(', ');
   };
 
+  const LIVERIES = { marten: ['Expedition orange', 'Urban white'] };
+
   class Menu {
     constructor(game) {
       this.g = game;
@@ -77,8 +79,9 @@
       const act = P.active();
       if (!act.length) el.appendChild(h('p', 'note', 'Every contract is done for now. Chase medals, caches and achievements.'));
       for (const c of act) {
-        const d = h('div', 'job' + (tracked === c ? ' tracked' : ''));
+        const d = h('div', 'job' + (tracked === c ? ' tracked' : '') + (c.side ? ' side' : ''));
         const t = h('h4', '', c.title);
+        if (c.side) t.prepend(h('span', 'tag', 'Side job'));
         t.appendChild(h('small', '', `${money(c.reward[0])} · ${c.reward[1]} XP`));
         d.appendChild(t);
         d.appendChild(h('p', '', c.brief));
@@ -208,6 +211,19 @@
       const box = h('div', 'tab');
       const here = g.inGarage(v);
       if (!here) box.appendChild(h('p', 'note', `Drive the ${v.base.name} into the Garage yard to fit upgrades.`));
+      const liv = LIVERIES[v.base.id];
+      if (liv) {
+        const cur = v.up.livery || 0;
+        const row = h('div', 'uprow');
+        const left = h('div', '', `Paint: ${liv[cur]}`);
+        left.appendChild(h('em', '', 'Free, in the garage yard'));
+        const btns = h('div', 'btnrow');
+        liv.forEach((name, i) => {
+          if (i !== cur) btns.appendChild(btn(name, () => g.setLivery(v, i), { disabled: !here }));
+        });
+        row.append(left, btns);
+        box.appendChild(row);
+      }
       for (const slot of DR.upgradeSlots(v.base)) {
         const U = DR.UPGRADES[slot];
         const lvl = v.up[slot] || 0;

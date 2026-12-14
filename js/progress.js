@@ -54,6 +54,18 @@
     { id: 'rank5', name: 'Veteran', desc: 'Reach rank 5.' },
   ];
 
+  // Side jobs: endless repeatable hauls between camps, paid by distance and cargo weight
+  const JOB_SRC = { crates: ['garage', 'farm'], barrels: ['fuel'], logs: ['logyard', 'lumber'], planks: ['sawmill'], stone: ['quarry'] };
+  const JOB_DST = {
+    crates: ['fuel', 'lumber', 'quarry', 'relay', 'sawmill'],
+    barrels: ['farm', 'relay', 'quarry', 'lumber', 'garage', 'sawmill'],
+    logs: ['sawmill'],
+    planks: ['farm', 'lumber', 'garage', 'quarry'],
+    stone: ['lumber', 'farm', 'garage', 'sawmill'],
+  };
+  const KIND_RATE = { crates: 1.0, barrels: 1.15, planks: 1.3, logs: 1.55, stone: 1.7 };
+  DR.JOB_SLOTS = 3;
+
   const SAVE_KEY = 'deeprut.save.v2';
   const store = {
     get(k) {
@@ -99,6 +111,8 @@
         ],
         revealed: '',
         weather: true,
+        jobs: [],
+        jobSeq: 0,
       };
     }
     load() {
@@ -113,6 +127,8 @@
       if (typeof s.tracked === 'string') d.tracked = s.tracked;
       if (typeof s.revealed === 'string') d.revealed = s.revealed;
       if (typeof s.weather === 'boolean') d.weather = s.weather;
+      if (Array.isArray(s.jobs)) d.jobs = s.jobs.filter((j) => j && DR.CARGO[j.kind] && this.W.loc[j.from] && this.W.loc[j.to]);
+      d.jobSeq = +s.jobSeq || 0;
       return true;
     }
     save(extra) {
@@ -157,7 +173,46 @@
 
     // ---------- contracts ----------
     contract(id) {
-      return DR.CONTRACTS.find((c) => c.id === id);
+      return DR.CONTRACTS.find((c) => c.id === id) || this.s.jobs.find((j) => j.id === id);
+    }
+    // keep a few side jobs on the board once the valley is open
+    refillJobs() {
+      if (!this.s.done.c_tw) return;
+      while (this.s.jobs.length < DR.JOB_SLOTS) this.s.jobs.push(this.genJob());
+    }
+    genJob() {
+      const L = this.W.loc;
+      const r = Math.random;
+      const rank = this.rank;
+      const kinds = ['crates', 'barrels', 'logs', 'planks'].concat(rank >= 2 ? ['stone'] : []);
+      // avoid repeating what is already on the board
+      const have = new Set(this.s.jobs.map((j) => j.kind + j.to));
+      let kind, from, to;
+      for (let tries = 0; tries < 20; tries++) {
+        kind = kinds[(r() * kinds.length) | 0];
+        from = JOB_SRC[kind][(r() * JOB_SRC[kind].length) | 0];
+        const dsts = JOB_DST[kind].filter((d) => d !== from && (d !== 'relay' || rank >= 2));
+        to = dsts[(r() * dsts.length) | 0];
+        if (!have.has(kind + to)) break;
+      }
+      const big = DR.CARGO[kind].size > 1;
+      const n = big ? 2 + ((r() * 2) | 0) : 2 + ((r() * 3) | 0);
+      const dist = Math.hypot(L[from].x - L[to].x, L[from].z - L[to].z);
+      const money = Math.round((150 + dist * 2.4 * KIND_RATE[kind] * n * (to === 'relay' ? 1.4 : 1)) / 10) * 10;
+      const id = 'j' + ++this.s.jobSeq;
+      const name = DR.CARGO[kind].name;
+      return {
+        id,
+        side: true,
+        type: 'deliver',
+        kind,
+        n,
+        from,
+        to,
+        title: `${name} for the ${L[to].name}`,
+        brief: `Side job: ${n} loads of ${name.toLowerCase()} from the ${L[from].name} to the ${L[to].name}, ${Math.round(dist)} m as the crow flies.`,
+        reward: [money, Math.round(money / 7)],
+      };
     }
     isDone(id) {
       return !!this.s.done[id];
@@ -166,10 +221,11 @@
       return (c.req || []).every((r) => this.s.done[r]);
     }
     available(c) {
+      if (c.side) return this.s.jobs.includes(c);
       return !this.s.done[c.id] && this.reqsMet(c) && this.rank >= (c.rank || 1);
     }
     active() {
-      return DR.CONTRACTS.filter((c) => this.available(c));
+      return DR.CONTRACTS.filter((c) => this.available(c)).concat(this.s.jobs);
     }
     lockReason(c) {
       const miss = (c.req || []).filter((r) => !this.s.done[r]).map((r) => this.contract(r).title);
@@ -192,6 +248,18 @@
       this.s.tracked = id;
     }
     complete(c) {
+      if (c.side) {
+        const [m, x] = c.reward;
+        this.s.jobs = this.s.jobs.filter((j) => j !== c);
+        delete this.s.prog[c.id];
+        this.s.stats.sideJobs = (this.s.stats.sideJobs || 0) + 1;
+        this.pay(Math.round(m * 0.4), x, c.title, true);
+        this.emit({ type: 'contract', c });
+        if (this.s.tracked === c.id) this.s.tracked = '';
+        this.refillJobs();
+        this.emit({ type: 'opened', list: [this.s.jobs[this.s.jobs.length - 1]] });
+        return;
+      }
       if (this.s.done[c.id]) return;
       this.s.done[c.id] = 1;
       const [m, x] = c.reward;
@@ -201,6 +269,9 @@
       if (this.s.tracked === c.id) this.s.tracked = '';
       // newly opened contracts
       const opened = DR.CONTRACTS.filter((o) => !this.s.done[o.id] && (o.req || []).includes(c.id) && this.reqsMet(o));
+      const had = this.s.jobs.length;
+      this.refillJobs();
+      if (this.s.jobs.length > had) opened.push(...this.s.jobs.slice(had));
       if (opened.length) this.emit({ type: 'opened', list: opened });
     }
     // a vehicle reached a place
