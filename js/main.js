@@ -200,7 +200,7 @@
       this.progress((steps.length + 3) / total, 'Fuelling the trucks');
       await frame();
       this.buildFleet();
-      this.particles = new DR.Particles(this.scene, 1100);
+      this.particles = new DR.Particles(this.scene, 2000);
       this.rope = new DR.Rope(this.scene);
       this.cam = new CamCtl(this.camera, W);
       this.cam.yaw = 2.3;
@@ -1016,18 +1016,58 @@
           const amt = (soft ? 1 : 0.3) * (Math.max(0, sl - 0.7) * 0.9 + (soft ? spd * 0.12 : 0)) * dt * 30;
           if (soft) splash += Math.min(1, sl * 0.12);
           const snow = w.mat === M.SNOW;
+          const mudCol = () => (snow ? 0xe8eae8 : soft ? (Math.random() < 0.5 ? 0x2a2016 : 0x3a2d20) : 0x56473a);
           for (let k = 0; k < Math.min(6, amt); k++) {
             if (Math.random() > amt - k) break;
             const kick = Math.min(sl, 7) * 0.55;
-            // mud clumps fly off the tread tangent, bigger when the tyres are clogged
+            // roost: clumps leave the top-rear of a spinning tyre along the tread
+            const top = Math.random() < Math.min(0.7, sl * 0.12);
+            const ox = top ? -w.fw.x * dirS * w.r * 0.85 : -w.fw.x * dirS * w.r * 0.6,
+              oz = top ? -w.fw.z * dirS * w.r * 0.85 : -w.fw.z * dirS * w.r * 0.6;
             P.emit(
-              w.cp.x - w.fw.x * dirS * w.r * 0.6, w.cp.y + 0.15, w.cp.z - w.fw.z * dirS * w.r * 0.6,
-              -w.fw.x * dirS * kick + (Math.random() - 0.5) * 1.6, 1.4 + Math.random() * 2.6 + kick * 0.25, -w.fw.z * dirS * kick + (Math.random() - 0.5) * 1.6,
-              snow ? 0xe8eae8 : soft ? 0x35281b : 0x56473a, 0.95, 0.1 + Math.random() * 0.12 + (w.clog || 0) * 0.08, 1.1, { grav: 9.8, drag: 0.3 }
+              w.cp.x + ox, w.cp.y + (top ? w.r * 1.1 : 0.15), w.cp.z + oz,
+              -w.fw.x * dirS * kick * (top ? 1.4 : 1) + (Math.random() - 0.5) * 1.6, (top ? 2.2 : 1.4) + Math.random() * 2.6 + kick * 0.25, -w.fw.z * dirS * kick * (top ? 1.4 : 1) + (Math.random() - 0.5) * 1.6,
+              mudCol(), 0.95, 0.05 + Math.random() * 0.09 + (w.clog || 0) * 0.05, 1.2, { grav: 9.8, drag: 0.3 }
             );
+          }
+          // rolling through slop throws a fine sheet of spray out to the side
+          if (soft && spd > 1.5) {
+            const sh = Math.min(5, (spd - 1.5) * dt * 26 * (0.5 + DR.weather.wet * 0.5));
+            for (let k = 0; k < sh; k++) {
+              if (Math.random() > sh - k) break;
+              const out = w.left ? 1 : -1;
+              P.emit(
+                w.cp.x + w.side.x * out * w.wid * 0.5, w.cp.y + 0.05, w.cp.z + w.side.z * out * w.wid * 0.5,
+                w.side.x * out * (1 + Math.random() * 2) - w.fw.x * dirS * spd * 0.3, 0.8 + Math.random() * 1.8, w.side.z * out * (1 + Math.random() * 2) - w.fw.z * dirS * spd * 0.3,
+                mudCol(), 0.92, 0.045 + Math.random() * 0.05, 0.8, { grav: 9.8, drag: 0.5 }
+              );
+            }
           }
           if (!soft && spd > 7 && Math.random() < 0.25) P.emit(w.cp.x, w.cp.y + 0.3, w.cp.z, Math.random() - 0.5, 0.6, Math.random() - 0.5, snow ? 0xf2f2f0 : 0xb3a588, 0.16, 0.8, 1.6, { grav: -0.1, drag: 1.5, grow: 1.4 });
         }
+      }
+      // clogged tyres shed lumps of mud as they speed up on firmer ground
+      for (const w of v.wheels) {
+        const rim = Math.abs(w.omega * w.r);
+        if ((w.clog || 0) < 0.25 || rim < 3 || Math.random() > dt * w.clog * rim * 1.6) continue;
+        const a = Math.random() * Math.PI * 2;
+        const hub = v.toWorld([w.x, w.y - w.s, w.z], new V3());
+        const ca = Math.cos(a),
+          sa = Math.sin(a);
+        const dx = w.fw.x * ca * w.r,
+          dz = w.fw.z * ca * w.r;
+        P.emit(hub.x + dx, hub.y + sa * w.r, hub.z + dz, w.fw.x * ca * rim * 0.6 - w.fw.x * sa * rim * 0.4, sa * rim * 0.5 + 1.5, w.fw.z * ca * rim * 0.6 - w.fw.z * sa * rim * 0.4, 0x3a2c1f, 0.95, 0.06 + w.clog * 0.07, 1.2, { grav: 9.8, drag: 0.2 });
+      }
+      // drips: fresh mud and water run off the underside once the truck climbs out
+      if (v.submerged > 0.05) this.dripT = 5;
+      else this.dripT = Math.max(0, (this.dripT || 0) - dt);
+      const dripMud = v.model.wet * v.mud;
+      const dripRate = this.dripT * 3 + dripMud * 6;
+      if (dripRate > 0.05 && Math.random() < dt * dripRate) {
+        const b = sp.size;
+        const p0 = v.toWorld([(Math.random() - 0.5) * b[0] * 0.9, -0.15 + Math.random() * 0.25, (Math.random() - 0.5) * b[2] * 0.85], new V3());
+        const water = this.dripT > 0 && Math.random() < 0.7;
+        P.emit(p0.x, p0.y, p0.z, 0, -0.3, 0, water ? 0xb8c0bd : 0x3b2e21, water ? 0.55 : 0.9, 0.04 + Math.random() * 0.03, 0.9, { grav: 9.8, drag: 0.1 });
       }
       if (v.rpm > 0 && Math.random() < 0.25 + v.thr * 0.7) {
         const e = v.toWorld(sp.exhaust, new V3());
@@ -1110,7 +1150,7 @@
         }
       }
       this.rope.update(v, this.hintAnchor, this.t);
-      this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain);
+      this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;

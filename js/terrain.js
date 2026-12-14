@@ -252,6 +252,8 @@
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(nv), 1).setUsage(THREE.DynamicDrawUsage));
+      // surf: mud, gravel, puddle, road offset (99 = off road, +20 = trail)
+      g.setAttribute('surf', new THREE.BufferAttribute(new Float32Array(nv * 4), 4).setUsage(THREE.DynamicDrawUsage));
       g.setIndex(this.indexes[l]);
       g.boundingSphere = new THREE.Sphere();
       g.userData.lod = l;
@@ -280,7 +282,10 @@
       const P = g.attributes.position.array,
         Nn = g.attributes.normal.array,
         C = g.attributes.color.array,
-        Wt = g.attributes.wet.array;
+        Wt = g.attributes.wet.array,
+        SF = g.attributes.surf.array;
+      const RL = this.rlat,
+        RT = this.rtyp;
       const H = this.H,
         H0 = this.H0,
         S = this.S,
@@ -331,6 +336,7 @@
           wet = wet > 1 ? 1 : wet;
           const sp = 0.9 + DR.hash2(i, j) * 0.2;
           const dark = (1 - 0.42 * wet) * (1 - (TR[k] / 255) * 0.3) * sp;
+          let pud = 0;
           let cr = (a.r + (b.r - a.r) * t) * dark,
             cg = (a.g + (b.g - a.g) * t) * dark,
             cb = (a.b + (b.b - a.b) * t) * dark;
@@ -340,6 +346,7 @@
             cr += (0.045 - cr) * pk;
             cg += (0.042 - cg) * pk;
             cb += (0.034 - cb) * pk;
+            pud = DR.smooth(0.14, 0.32, sink);
             wet = 1;
           } else if (sink < -0.02) {
             // fresh berm: lighter, churned mud
@@ -357,6 +364,13 @@
           C[o + 1] = cg;
           C[o + 2] = cb;
           Wt[v] = wet;
+          const so = v * 4;
+          SF[so] = mi === 3 ? 1 : mi === 2 ? 0.75 : mi === 1 || mi === 0 ? Math.max(0, WE[k] / 255 - 0.35) * 0.8 : 0;
+          SF[so + 1] = mi === 5 ? 1 : mi === 1 ? 0.45 : mi === 4 ? 0.25 : 0;
+          SF[so + 2] = pud;
+          let lat = 99;
+          if (RL && RL[k] !== -128) lat = RL[k] * 0.06 + (RT[k] === 2 ? 20 : 0);
+          SF[so + 3] = lat;
         }
       }
       // skirts
@@ -374,12 +388,14 @@
             C[dst * 3 + q] = C[src * 3 + q] * 0.8;
           }
           Wt[dst] = Wt[src];
+          for (let q = 0; q < 4; q++) SF[dst * 4 + q] = SF[src * 4 + q];
         }
       }
       g.attributes.position.needsUpdate = true;
       g.attributes.normal.needsUpdate = true;
       g.attributes.color.needsUpdate = true;
       g.attributes.wet.needsUpdate = true;
+      g.attributes.surf.needsUpdate = true;
       const half = this.CC * c * 0.5;
       const cy = (minH + maxH) * 0.5;
       g.boundingSphere.center.set(i0 * c + half, cy, j0 * c + half);
@@ -423,7 +439,13 @@
   }
   DR.Terrain = Terrain;
 
-  // Terrain material: vertex colours + tiled detail texture + wetness-driven shine
+  // Terrain material: vertex colours + tiled detail texture, procedural bump for mud lumps and
+  // gravel, wheel tracks on the roads, glossy wet mud and standing water in ruts (and in rain)
+  const TERRAIN_GLSL = `
+float trH(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float trN(vec2 x){ vec2 i = floor(x), f = fract(x); vec2 u = f*f*f*(f*(f*6.0-15.0)+10.0);
+  return mix(mix(trH(i), trH(i+vec2(1.0,0.0)), u.x), mix(trH(i+vec2(0.0,1.0)), trH(i+vec2(1.0,1.0)), u.x), u.y); }
+`;
   DR.makeTerrainMaterial = function (detailTex) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
     m.userData.uRain = { value: 0 };
@@ -431,18 +453,76 @@
       sh.uniforms.uDetail = { value: detailTex };
       sh.uniforms.uRain = m.userData.uRain;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float wet;\nvarying float vWet;\nvarying vec2 vXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet; vXZ = position.xz;');
+        .replace('#include <common>', '#include <common>\nattribute float wet;\nattribute vec4 surf;\nvarying float vWet;\nvarying vec2 vXZ;\nvarying vec4 vSurf;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet; vXZ = position.xz; vSurf = surf;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uRain;\nvarying float vWet;\nvarying vec2 vXZ;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uRain;\nvarying float vWet;\nvarying vec2 vXZ;\nvarying vec4 vSurf;\n' + TERRAIN_GLSL)
         .replace(
           '#include <map_fragment>',
-          'vec3 dA = texture2D(uDetail, vXZ*0.37).rgb; vec3 dB = texture2D(uDetail, vXZ*0.047+0.31).rgb;\n' +
-            'diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain);'
+          `vec3 dA = texture2D(uDetail, vXZ*0.37).rgb; vec3 dB = texture2D(uDetail, vXZ*0.047+0.31).rgb;
+float tMud = clamp(vSurf.x, 0.0, 1.0), tGrav = clamp(vSurf.y, 0.0, 1.0);
+float tLat = vSurf.w;
+float tTrail = step(12.0, tLat) * step(tLat, 40.0);
+float tRoad = step(tLat, 40.0);
+float tL = abs(tLat - 20.0 * tTrail);
+// two compacted wheel lanes, a loose crown between them, ragged grassy edges
+float tLane = tRoad * (1.0 - smoothstep(0.16, 0.42, abs(tL - 0.88 + (dB.r - 0.5) * 0.25)));
+float tCrown = tRoad * (1.0 - smoothstep(0.32, 0.6, tL));
+float tEdge = tRoad * smoothstep(1.6, 2.7, tL + (dA.g - 0.5) * 1.1);
+float tViewD = length(vViewPosition);
+float tNear = 1.0 - smoothstep(7.0, 32.0, tViewD);
+float tMid = 1.0 - smoothstep(25.0, 90.0, tViewD);
+// procedural relief: mud lumps (45, 19 and 9 cm) and stones (7 cm)
+float nLump = tMid > 0.0 ? trN(vXZ * 2.2) * 0.6 + trN(vXZ * 5.3 + 7.1) * 0.3 + trN(vXZ * 11.0 + 3.3) * 0.1 * tNear : 0.5;
+float nStone = tNear > 0.0 ? trN(vXZ * 14.0 + 1.7) : 0.5;
+// rain collects in the wheel lanes and the low spots of mud
+float tPud = max(clamp(vSurf.z, 0.0, 1.0), uRain * smoothstep(0.52, 0.72, dB.g * 0.7 + dA.b * 0.5) * max(tLane * (1.0 - tGrav * 0.5), tMud * 0.8));
+tPud = max(tPud, tMud * uRain * smoothstep(0.32, 0.18, nLump) * 0.9);
+diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain);`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+{
+  vec3 c = diffuseColor.rgb;
+  // pebbles: light stones and dark gaps on gravel and on road crowns
+  float stoneK = (tGrav + tCrown * 0.6) * tNear;
+  c *= 1.0 + smoothstep(0.62, 0.86, nStone) * 0.32 * stoneK - smoothstep(0.3, 0.12, nStone) * 0.2 * stoneK;
+  // wheel lanes are packed darker and smoother, the crown between them is loose and lighter;
+  // trails keep a grass strip down the middle
+  c *= 1.0 - tLane * 0.3 * (1.0 - tMud * 0.5);
+  c *= 1.0 + tCrown * 0.12 * (1.0 - tTrail) * (1.0 - tMud);
+  vec3 grass = vec3(0.105, 0.098, 0.035) * (0.7 + 0.6 * dA.r);
+  c = mix(c, grass, tTrail * tCrown * smoothstep(0.25, 0.55, dB.b + dA.r * 0.4) * 0.85);
+  c = mix(c, grass * 1.1, tEdge * smoothstep(0.45, 0.7, dB.r + dA.b * 0.3) * 0.55 * (1.0 - tMud));
+  // mud: dark wet slop in the hollows, lighter drying crust on the lumps
+  c = mix(c, c * mix(0.7, 1.22, smoothstep(0.35, 0.75, nLump)), tMud);
+  // standing muddy water
+  c = mix(c, vec3(0.03, 0.025, 0.017) + c * 0.15, tPud * 0.85);
+  diffuseColor.rgb = c;
+}`
         )
         .replace(
           '#include <roughnessmap_fragment>',
-          'float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, max(vWet, uRain*0.62)));'
+          `float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, max(vWet, uRain*0.62)));
+roughnessFactor = mix(roughnessFactor, 0.32 + 0.5 * smoothstep(0.35, 0.75, nLump), tMud * (0.6 + 0.4 * max(vWet, uRain)));
+roughnessFactor -= tLane * 0.08;
+roughnessFactor = mix(roughnessFactor, 0.06, tPud);`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+{
+  // bump: lumpy mud, stony gravel, gentle grass; standing water is flat
+  float bh = tMud * nLump * 0.07 * tMid + (tGrav * 0.016 + tCrown * 0.008) * nStone * tNear + max(0.0, 1.0 - tMud - tGrav) * nLump * 0.015 * tMid;
+  bh *= 1.0 - tPud;
+  vec2 dH = vec2(dFdx(bh), dFdy(bh));
+  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
+  vec3 R1 = cross(sY, normal), R2 = cross(normal, sX);
+  float det = dot(sX, R1);
+  vec3 grad = sign(det) * (dH.x * R1 + dH.y * R2);
+  normal = normalize(abs(det) * normal - grad);
+}`
         );
     };
     return m;

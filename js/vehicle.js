@@ -510,6 +510,12 @@
       this.belly = 0;
       this.impact = 0;
       this.speedF = 0;
+      this.shiftT = 0;
+      this.shiftCD = 0;
+      this.shifts = 0;
+      this.shiftUp = true;
+      this.brk = 0;
+      this.bump = 0;
       this.lights = false;
       this.towedBy = null;
       this.clog = 0;
@@ -520,6 +526,7 @@
     setMass(m) {
       const [w, h, l] = this.spec.size;
       this.mass = m;
+      this.N0 = (m * G) / this.wheels.length;
       this.Ib.set((m / 12) * (h * h + l * l), (m / 12) * (w * w + l * l), (m / 12) * (w * w + h * h)).multiplyScalar(1.1);
     }
     // how many units of a cargo kind fit on this truck
@@ -538,6 +545,8 @@
       this.setCargo(on ? 'logs' : null, on ? 2 : 0);
     }
     place(x, z, yaw) {
+      if (this._pv) this._pv.set(0, 0, 0);
+      if (this.accL) this.accL.set(0, 0, 0);
       const T = this.T;
       const sp = this.spec;
       this.quat.setFromAxisAngle(new V3(0, 1, 0), yaw);
@@ -666,13 +675,26 @@
         const gt = AUTO_GEARS;
         let g = this.ag || 0;
         const av = Math.abs(vF);
-        if (g < 3 && av > gt[g] * sp.top * 0.82) g++;
-        else if (g > 0 && av < gt[g - 1] * sp.top * 0.6) g--;
+        const g0 = g;
+        // shifts take a moment (the drive is interrupted) and do not hunt back and forth
+        if (this.shiftCD <= 0) {
+          if (g < 3 && av > gt[g] * sp.top * 0.82) g++;
+          else if (g > 0 && av < gt[g - 1] * sp.top * 0.6) g--;
+        }
+        if (g !== g0) {
+          this.shiftT = sp.mass > 5000 ? 0.42 : 0.28;
+          this.shiftCD = 1.2;
+          this.shifts++;
+          this.shiftUp = g > g0;
+        }
         this.ag = g;
         top = gt[g] * sp.top;
         mult = DR.lerp(sp.low.mult * 0.85, 1, g / 3);
       }
       this.gearLabel = this.gear === 'A' ? (dir < 0 ? 'R' : 'A' + ((this.ag || 0) + 1)) : this.gear;
+      this.shiftT = Math.max(0, this.shiftT - dt);
+      this.shiftCD -= dt;
+      this.brk = brk;
       const engineOK = !off && this.fuel > 0 && this.flooded < 1;
       this.thr = engineOK ? thr : 0;
       const reeling = !!(this.winch && ctl.reel);
@@ -734,7 +756,10 @@
         const cv = DR.clamp((comp - w.prevComp) / dt, -6, 6);
         w.prevComp = comp;
         w.comp = comp;
-        let Fs = sp.k * comp + sp.c * cv;
+        w.cv = cv;
+        if (cv > this.bump) this.bump = cv;
+        // dampers resist rebound harder than bump, like real shocks
+        let Fs = sp.k * comp + sp.c * (cv > 0 ? 0.85 : 1.3) * cv;
         if (comp > L) Fs += sp.k * 6 * (comp - L);
         Fs = DR.clamp(Fs, 0, m * G * 3);
         w.N = Fs;
@@ -758,9 +783,20 @@
         if (w.water) mu *= 0.88;
         mu *= 1 - rain * RAIN_MU[w.mat];
         mu *= 1 - 0.24 * w.clog;
+        // a heavily loaded tyre grips a little less per kilo than a light one
+        mu *= DR.clamp(Math.pow(Math.max(Fs, 1) / this.N0, -0.06), 0.9, 1.08);
         w.mu = mu;
         w.depth = T.sinkAt(kx, kz);
         w.kdx = kdx;
+      }
+      // anti-roll: an axle's compressed side carries a little of the drooped side's load
+      for (let a = 0; a < this.wheels.length; a += 2) {
+        const L = this.wheels[a],
+          R = this.wheels[a + 1];
+        if (!L.grounded || !R.grounded) continue;
+        const d = (L.comp - R.comp) * sp.k * 0.2;
+        L.N = Math.max(0, L.N + d);
+        R.N = Math.max(0, R.N - d);
       }
       const nGe = Math.max(1, nG);
       for (const w of this.wheels) {
@@ -784,8 +820,10 @@
       }
       const uAvg = sumU / nd;
       const ratio = (0.75 * uAvg + 0.25 * maxU) / top;
-      const curve = 1 - DR.smooth(0.86, 1.02, ratio);
+      // torque curve: full pull low down, a peak in the middle, governor cut at the top
+      const curve = (1 - DR.smooth(0.86, 1.02, ratio)) * (0.88 + 0.24 * Math.sin(Math.PI * Math.min(1, ratio * 1.05 + 0.1)));
       let Feng = engineOK ? this.thr * sp.engine * mult * curve : 0;
+      if (this.shiftT > 0) Feng *= 0.15;
       const dmgF = this.damage / sp.dmgMax;
       if (dmgF >= 1) Feng *= 0.3;
       else if (dmgF > 0.5) Feng *= 1 - 0.45 * DR.smooth(0.5, 1, dmgF);
@@ -827,7 +865,9 @@
         a.wl.T = a.T * fl * dir;
         a.wr.T = a.T * (1 - fl) * dir;
       }
-      this.rpm = DR.clamp(0.16 + Math.min(ratio, 1.05) * 0.8 + this.thr * 0.12, 0, 1.15) * (engineOK ? 1 : 0);
+      // revs follow the wheels through the gearbox, with some flywheel inertia
+      const rpmT = engineOK ? DR.clamp(0.16 + Math.min(ratio, 1.05) * 0.8 + this.thr * 0.12 * (this.shiftT > 0 ? 0.3 : 1), 0, 1.15) : 0;
+      this.rpm = DR.approach(this.rpm, rpmT, dt * (rpmT > this.rpm ? 2.4 : 3.6));
       const neutral = !!ctl.neutral;
       const engBrake = this.thr > 0.02 || neutral ? 0 : low ? 2.2 : 0.6;
       const hold = !neutral && this.thr < 0.02 && brk < 0.02 && Math.abs(vF) < 1.0 && !reeling ? (off ? 1 : 0.7) : 0;
@@ -1046,6 +1086,19 @@
       const S = W.size;
       this.pos.x = DR.clamp(this.pos.x, 2, S - 2);
       this.pos.z = DR.clamp(this.pos.z, 2, S - 2);
+
+      // ---------- what the chassis feels: smoothed acceleration in its own frame (for visuals and sound) ----------
+      if (!this.accL) {
+        this.accL = new V3();
+        this._pv = this.vel.clone();
+      }
+      tA.subVectors(this.vel, this._pv).divideScalar(dt);
+      this._pv.copy(this.vel);
+      tA.y += G;
+      tA.applyQuaternion(qInv.copy(this.quat).invert());
+      tA.y -= G;
+      if (tA.lengthSq() > 3600) tA.setLength(60);
+      this.accL.lerp(tA, 1 - Math.exp(-dt * 30));
 
       // ---------- consumption & grime ----------
       if (engineOK) {

@@ -21,20 +21,27 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
       sh.uniforms.uMudHi = U.hi;
       sh.uniforms.uMudCol = U.col;
       sh.uniforms.uMudK = { value: strength || 1 };
+      sh.uniforms.uMudWet = U.wet || { value: 0 };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nuniform float uMud, uMudLo, uMudHi, uMudK;\nuniform vec3 uMudCol;\n' + NOISE_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet;\nuniform vec3 uMudCol;\n' + NOISE_GLSL)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
 float mN = drNoise(vBP*3.3)*0.6 + drNoise(vBP*11.0)*0.4;
 float mH = clamp((vBP.y - uMudLo)/(uMudHi - uMudLo), 0.0, 1.0);
-float mudK = smoothstep(0.22, 0.6, clamp(uMud*uMudK*1.7 - mH*1.25 + (mN-0.5)*0.75, 0.0, 1.0));
-diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
+// vertical drip streaks below the mud line and flung specks above it
+float mS = drNoise(vec3(vBP.x*13.0, vBP.y*1.6, vBP.z*13.0));
+float mudK = smoothstep(0.22, 0.6, clamp(uMud*uMudK*1.7 - mH*1.25 + (mN-0.5)*0.75 + (mS-0.5)*0.5, 0.0, 1.0));
+float speck = smoothstep(0.74, 0.8, drNoise(vBP*17.0 + 3.1)) * clamp(uMud*uMudK*1.6 - mH*1.3, 0.0, 1.0);
+mudK = max(mudK, speck * 0.9);
+// flung mud sticks to the sides and the undersides more than to the tops
+mudK *= mix(1.0, 0.4, smoothstep(0.55, 0.95, vBN.y));
+diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet), mudK);`
         )
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.92 - 0.3*mN*mN, mudK);');
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMudWet), mudK);');
     };
     mat.customProgramCacheKey = () => 'mud' + (strength || 1);
     return mat;
@@ -211,15 +218,30 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       fn(1);
       fn(-1);
     }
-    build(group, mats) {
+    // pick(center) -> true sends a part to group2 (used for cabs that rock on their mounts)
+    build(group, mats, group2, pick) {
       const out = {};
+      const c = new V3();
       for (const k in this.parts) {
-        const mesh = new THREE.Mesh(DR.merge(this.parts[k]), mats[k]);
-        mesh.castShadow = k !== 'glass' && k !== 'lens';
-        mesh.receiveShadow = k !== 'glass';
-        if (k === 'glass') mesh.renderOrder = 3;
-        group.add(mesh);
-        out[k] = mesh;
+        const lists = [[], []];
+        for (const part of this.parts[k]) {
+          let side = 0;
+          if (pick) {
+            if (!part.geo.boundingBox) part.geo.computeBoundingBox();
+            part.geo.boundingBox.getCenter(c).applyMatrix4(part.m);
+            side = pick(c) ? 1 : 0;
+          }
+          lists[side].push(part);
+        }
+        lists.forEach((list, side) => {
+          if (!list.length) return;
+          const mesh = new THREE.Mesh(DR.merge(list), mats[k]);
+          mesh.castShadow = k !== 'glass' && k !== 'lens';
+          mesh.receiveShadow = k !== 'glass';
+          if (k === 'glass') mesh.renderOrder = 3;
+          (side ? group2 : group).add(mesh);
+          out[k] = mesh;
+        });
       }
       return out;
     }
@@ -494,6 +516,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ];
     ctx.drumAt = [0, -0.02, 1.52];
     ctx.decal = { x: 0.56, y: 0.24, z: 0.6, w: 0.62 };
+    ctx.antenna = [-0.5, 1.08, -0.5, 1.3];
   }
 
   function marten(B, ctx, sp) {
@@ -561,6 +584,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ctx.drumAt = [0, 0.0, 2.15];
     ctx.decal = { x: 0.876, y: 0.42, z: -0.1, w: 0.9 };
     ctx.roofRack = { y: 1.5, z: -0.95 };
+    ctx.antenna = [-0.72, 1.48, -1.75, 1.2];
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
@@ -625,6 +649,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ctx.snorkel = [[1.0, 0.6, 1.95], [1.02, 0.9, 1.0], [0.95, 1.45, 0.5], [0.92, 1.66, 0.42]];
     ctx.drumAt = [0, 0.0, 2.85];
     ctx.decal = { x: 0.958, y: 0.5, z: 0.18, w: 0.9 };
+    ctx.antenna = [-0.82, 1.64, -0.72, 1.3];
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
@@ -683,6 +708,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ctx.decal = { x: 0.475, y: 0.95, z: 1.15, w: 0.8 };
     ctx.solid = [[2, 3, 0]];
     ctx.frontBeam = true;
+    ctx.cab = { pivot: [0, 0.92, -0.66], test: (c) => c.y > 0.93 && c.z > -1.55 && c.z < 0.16 && Math.abs(c.x) < 0.75 };
+    ctx.antenna = [-0.6, 2.66, -1.35, 1.2];
   }
 
   function bison(B, ctx, sp) {
@@ -755,6 +782,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ctx.drumAt = [0, -0.02, 4.22];
     ctx.decal = { x: 1.168, y: 0.85, z: 1.3, w: 1.0 };
     ctx.solid = [[0, 1, -0.3], [2, 3, -0.3], [4, 5, -0.3]];
+    ctx.cab = { pivot: [0, 0.3, 1.25], test: (c) => c.y > 0.3 && c.z > 0.25 && c.z < 2.25 };
+    ctx.antenna = [-1.0, 2.1, 0.55, 1.5];
   }
 
   function mammoth(B, ctx, sp) {
@@ -827,6 +856,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     ctx.drumAt = [0, 0.1, 5.55];
     ctx.decal = { x: 1.31, y: 1.05, z: 4.3, w: 1.1 };
     ctx.solid = [[0, 1, -0.35], [2, 3, -0.35], [4, 5, -0.35], [6, 7, -0.35]];
+    ctx.cab = { pivot: [0, 0.5, 4.3], test: (c) => c.y > 0.4 && c.z > 3.2 && c.z < 5.5 };
+    ctx.antenna = [-1.1, 3.02, 3.5, 1.6];
   }
 
   const LOOK = {
@@ -994,8 +1025,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
-    const U = { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) } };
-    const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col };
+    const U = { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } };
+    const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const mats = makeMats(look, U);
     const ctx = { body, mats };
     const B = new Builder();
@@ -1006,7 +1037,26 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       const e = ctx.snorkel[ctx.snorkel.length - 1];
       B.rbox('trim', 0.18, 0.16, 0.24, e[0], e[1] + 0.06, e[2] - 0.02, 0.05);
     }
-    B.build(body, mats);
+    // a cab on rubber mounts gets its own group; unibody trucks rock as a whole
+    let cabPivot = null,
+      cab = null;
+    if (ctx.cab) {
+      cabPivot = new THREE.Group();
+      cabPivot.position.fromArray(ctx.cab.pivot);
+      cabPivot.userData.y0 = ctx.cab.pivot[1];
+      cab = new THREE.Group();
+      cab.position.fromArray(ctx.cab.pivot).multiplyScalar(-1);
+      cabPivot.add(cab);
+      body.add(cabPivot);
+      B.build(body, mats, cab, ctx.cab.test);
+      // steering wheel, wipers and anything else already parented to the body inside the cab
+      const c = new V3();
+      for (const o of body.children.slice()) {
+        if (o === cabPivot || o.isMesh) continue;
+        if (ctx.cab.test(c.copy(o.position))) cab.add(o);
+      }
+    } else B.build(body, mats);
+    const cabRoot = cab || body;
     // door decals
     if (ctx.decal) {
       const d = ctx.decal;
@@ -1017,7 +1067,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
         g.applyMatrix4(M4(s * d.x, d.y, d.z, 0, s * (Math.PI / 2), 0));
         const m = new THREE.Mesh(g, dm);
         m.renderOrder = 2;
-        body.add(m);
+        (ctx.cab && ctx.cab.test(new V3(s * d.x, d.y, d.z)) ? cabRoot : body).add(m);
       }
     }
     // tyres: geometry per wheel size, rims mirrored for the left side
@@ -1042,7 +1092,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       // left wheels (odd index sits at -x) face their rims outwards
       if (i % 2 === 1) inner.rotation.z = Math.PI;
       pivot.add(inner);
-      group.add(pivot);
+      // hub carries the position and squashes the tyre under load; pivot spins and steers
+      const hub = new THREE.Group();
+      hub.add(pivot);
+      group.add(hub);
+      pivot.userData.hub = hub;
+      pivot.userData.r = r;
       wheels.push(pivot);
     }
     // spare tyre
@@ -1102,7 +1157,32 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       drum.add(cable);
       body.add(drum);
     }
-    const bcn = ctx.beaconAt ? beacon(body, mats, ctx.beaconAt[0], ctx.beaconAt[1], ctx.beaconAt[2]) : null;
+    const bcnParent = ctx.beaconAt && ctx.cab && ctx.cab.test(new V3().fromArray(ctx.beaconAt)) ? cabRoot : body;
+    const bcn = ctx.beaconAt ? beacon(bcnParent, mats, ctx.beaconAt[0], ctx.beaconAt[1], ctx.beaconAt[2]) : null;
+    // whip antenna: two segments that bend and swing
+    let antenna = null;
+    if (ctx.antenna) {
+      const [ax0, ay0, az0, len] = ctx.antenna;
+      const base = new THREE.Group();
+      base.position.set(ax0, ay0, az0);
+      const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.06, 8), mats.trim);
+      base.add(mount);
+      const seg = new THREE.CylinderGeometry(0.006, 0.009, len / 2, 5);
+      seg.translate(0, len / 4, 0);
+      const a1 = new THREE.Group(),
+        a2 = new THREE.Group();
+      a1.add(new THREE.Mesh(seg, mats.trim));
+      a2.position.y = len / 2;
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, len / 2, 5), mats.trim);
+      tip.position.y = len / 4;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), mats.amber);
+      ball.position.y = len / 2;
+      a2.add(tip, ball);
+      a1.add(a2);
+      base.add(a1);
+      (ctx.cab && ctx.cab.test(new V3(ax0, ay0, az0)) ? cabRoot : body).add(base);
+      antenna = { a1, a2, x: 0, z: 0, vx: 0, vz: 0 };
+    }
     const cargoG = new THREE.Group();
     body.add(cargoG);
     group.traverse((o) => {
@@ -1124,6 +1204,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       cargoG,
       cargo: { kind: null, n: 0, units: [] },
       wipeT: 0,
+      cabPivot,
+      antenna,
+      // secondary motion state: body/cab roll, pitch and heave on their mounts
+      sway: { r: 0, vr: 0, p: 0, vp: 0, h: 0, vh: 0, k: ctx.cab ? 1 : 0.45, f: ctx.cab ? 2.1 : 3.2 },
+      wet: 0,
     };
     model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
     model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
@@ -1145,7 +1230,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       const obj = cargoUnit(kind, s.w, s.l, 17 + i * 31);
       obj.position.set(s.x, s.y, s.z);
       model.cargoG.add(obj);
-      c.units.push({ obj, y: s.y, t: animate ? 0 : 1 });
+      c.units.push({ obj, x: s.x, y: s.y, t: animate ? 0 : 1, h: 0, vh: 0, r: 0, vr: 0, f: 4 + ((i * 1.37) % 1) * 2.5 });
     }
     c.n = c.units.length;
   }
@@ -1158,7 +1243,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     for (let i = 0; i < v.wheels.length; i++) {
       const w = v.wheels[i],
         p = m.wheels[i];
-      p.position.set(w.x, w.y - w.s, w.z);
+      const hub = p.userData.hub;
+      // sidewalls bulge under load: squash the tyre a few percent and keep it on the ground
+      const sq = w.grounded ? DR.clamp((w.N / (v.N0 || 1) - 1) * 0.03, -0.008, 0.05) : 0;
+      hub.scale.set(1, 1 - sq, 1);
+      hub.position.set(w.x, w.y - w.s - sq * p.userData.r, w.z);
       if (dt) w.spin = ((w.spin || 0) + w.omega * dt) % TAU;
       p.rotation.set(w.spin || 0, w.steerA || 0, 0);
     }
@@ -1185,8 +1274,70 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     // engine shake on the body
     const run = v.rpm > 0.01;
     const amp = run ? 0.0025 + v.rpm * 0.003 + v.thr * 0.004 : 0;
-    m.body.position.y = Math.sin(t * 71) * amp;
-    m.body.rotation.z = Math.sin(t * 47 + 1.3) * amp * 0.7;
+    const shakeY = Math.sin(t * 71) * amp,
+      shakeR = Math.sin(t * 47 + 1.3) * amp * 0.7;
+    // secondary motion, driven by what the chassis feels (accelerations in its own frame)
+    const A = v.accL || _a.set(0, 0, 0);
+    const S = m.sway;
+    if (dt > 0) {
+      const n = Math.min(12, Math.ceil(dt / (1 / 240)));
+      const h = dt / n;
+      const om = TAU * S.f,
+        z = 0.32;
+      const tr = DR.clamp(A.x * 0.012, -0.08, 0.08) * S.k,
+        tp = DR.clamp(-A.z * 0.009, -0.06, 0.06) * S.k,
+        th = DR.clamp(-A.y * 0.0035, -0.06, 0.06) * S.k;
+      for (let i = 0; i < n; i++) {
+        S.vr += (-om * om * (S.r - tr) - 2 * z * om * S.vr) * h;
+        S.r += S.vr * h;
+        S.vp += (-om * om * (S.p - tp) - 2 * z * om * S.vp) * h;
+        S.p += S.vp * h;
+        S.vh += (-om * om * 1.6 * (S.h - th) - 2 * z * om * S.vh) * h;
+        S.h += S.vh * h;
+      }
+      S.r = DR.clamp(S.r, -0.09, 0.09);
+      S.p = DR.clamp(S.p, -0.07, 0.07);
+      S.h = DR.clamp(S.h, -0.07, 0.07);
+      // whip antenna: a light, barely damped spring that also feels the cab's motion
+      const an = m.antenna;
+      if (an) {
+        const wo = TAU * 1.4;
+        const fx = -A.x * 0.03 + S.vr * 0.25,
+          fz = A.z * 0.03 - S.vp * 0.25;
+        for (let i = 0; i < n; i++) {
+          an.vx += (-wo * wo * an.x - 2 * 0.07 * wo * an.vx + fx * wo * wo * 0.12) * h;
+          an.x += an.vx * h;
+          an.vz += (-wo * wo * an.z - 2 * 0.07 * wo * an.vz + fz * wo * wo * 0.12) * h;
+          an.z += an.vz * h;
+        }
+        an.x = DR.clamp(an.x, -0.5, 0.5);
+        an.z = DR.clamp(an.z, -0.5, 0.5);
+      }
+      // cargo: each load shifts against its straps and hops on big bumps
+      for (const u of m.cargo.units) {
+        const uo = TAU * u.f;
+        for (let i = 0; i < n; i++) {
+          u.vh += (-uo * uo * (u.h - DR.clamp(-A.y * 0.0025, -0.03, 0.05)) - 2 * 0.18 * uo * u.vh) * h;
+          u.h += u.vh * h;
+          u.vr += (-uo * uo * (u.r - DR.clamp(A.x * 0.006, -0.05, 0.05)) - 2 * 0.2 * uo * u.vr) * h;
+          u.r += u.vr * h;
+        }
+        u.h = Math.max(-0.005, Math.min(0.08, u.h));
+      }
+    }
+    if (m.cabPivot) {
+      m.cabPivot.rotation.set(S.p, 0, S.r + shakeR);
+      m.cabPivot.position.y = m.cabPivot.userData.y0 + S.h + shakeY;
+      m.body.position.y = shakeY * 0.5;
+      m.body.rotation.set(S.p * 0.15, 0, S.r * 0.15);
+    } else {
+      m.body.position.y = shakeY + S.h;
+      m.body.rotation.set(S.p, 0, S.r + shakeR);
+    }
+    if (m.antenna) {
+      m.antenna.a1.rotation.set(m.antenna.z, 0, m.antenna.x);
+      m.antenna.a2.rotation.set(m.antenna.z * 1.6, 0, m.antenna.x * 1.6);
+    }
     // wipers sweep in the rain
     const rain = DR.weather ? DR.weather.rain : 0;
     if (rain > 0.12 || m.wipeT % Math.PI > 0.05) m.wipeT += dt * 3.4;
@@ -1198,6 +1349,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
     }
     if (m.drum && o.reeling) m.drum.rotation.x -= dt * 6;
     m.U.mud.value = v.mud;
+    // fresh mud is wet and shiny and dries over a minute or two
+    let inMud = 0;
+    for (const w of v.wheels) if (w.grounded && (w.mat === 2 || w.mat === 3) && Math.abs(w.vLong) + Math.abs(w.slip) > 0.5) inMud = 1;
+    m.wet = inMud ? Math.min(1, m.wet + dt * 0.8) : Math.max(0, m.wet - dt / 80);
+    m.U.wet.value = Math.max(m.wet, DR.weather ? DR.weather.rain * 0.7 : 0);
     let clog = 0;
     for (const w of v.wheels) clog += w.clog || 0;
     m.WU.mud.value = Math.max(v.mud * 0.85, clog / v.wheels.length);
@@ -1208,7 +1364,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN), mudK);`
       cn = v.cargo ? v.cargo.n : 0;
     if (ck !== m.cargo.kind || cn !== m.cargo.n) m.setCargo(ck, cn, !!dt);
     for (const u of m.cargo.units) {
-      if (u.t >= 1) continue;
+      if (u.t >= 1) {
+        u.obj.position.y = u.y + u.h;
+        u.obj.rotation.z = u.r;
+        continue;
+      }
       u.t = Math.min(1, u.t + dt * 1.8);
       const k = u.t;
       // bounce ease

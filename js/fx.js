@@ -34,7 +34,15 @@
         fragmentShader: `varying vec4 vCol;
           #include <fog_pars_fragment>
           void main(){ vec2 d = gl_PointCoord-0.5; float r = dot(d,d); if(r>0.25) discard;
-            gl_FragColor = vec4(vCol.rgb, vCol.a*(1.0-r*3.2));
+            // near-opaque particles (mud lumps) get a ragged crisp edge; the rest are soft puffs
+            float hard = step(0.88, vCol.a);
+            float seed = fract((vCol.r + vCol.g) * 731.0 + gl_PointCoord.x * 0.0);
+            float ang = atan(d.y, d.x);
+            float rim = 0.25 * (0.62 + 0.2 * sin(ang * 3.0 + seed * 40.0) + 0.12 * sin(ang * 5.0 + seed * 17.0));
+            if (hard > 0.5 && r > rim) discard;
+            float a = mix(1.0 - r * 3.2, 1.0, hard);
+            vec3 c = vCol.rgb * mix(1.0, 1.05 - (d.x + d.y) * 0.3, hard);
+            gl_FragColor = vec4(c, vCol.a * a);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
             #include <fog_fragment>
@@ -158,10 +166,20 @@
   }
   DR.Rope = Rope;
 
+  // Synthesised sound: a diesel engine (firing pulses, injector clatter, exhaust roar, turbo),
+  // gear shifts, air brakes, suspension clunks and rattles, gravel crunch, mud squelch, water,
+  // winch, rain and a reverse beeper on the big trucks.
   class Audio {
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.boost = 0;
+      this.lastShift = 0;
+      this.lastBump = 0;
+      this.lastCreak = 0;
+      this.brkHeld = 0;
+      this.thrPrev = 0;
+      this.beepT = 0;
     }
     start() {
       if (this.ctx) {
@@ -172,108 +190,277 @@
       if (!AC) return;
       try {
         const ctx = (this.ctx = new AC());
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.ratio.value = 4;
+        comp.connect(ctx.destination);
         const master = (this.master = ctx.createGain());
-        master.gain.value = this.muted ? 0 : 0.55;
-        master.connect(ctx.destination);
-        // engine: two detuned saws + sub square through a lowpass
-        this.lp = ctx.createBiquadFilter();
-        this.lp.type = 'lowpass';
-        this.lp.frequency.value = 500;
-        this.lp.Q.value = 2;
-        this.eg = ctx.createGain();
-        this.eg.gain.value = 0;
-        this.lp.connect(this.eg);
-        this.eg.connect(master);
-        this.o1 = ctx.createOscillator();
-        this.o1.type = 'sawtooth';
-        this.o2 = ctx.createOscillator();
-        this.o2.type = 'sawtooth';
-        this.o3 = ctx.createOscillator();
-        this.o3.type = 'square';
-        const g3 = ctx.createGain();
-        g3.gain.value = 0.5;
-        this.o1.connect(this.lp);
-        this.o2.connect(this.lp);
-        this.o3.connect(g3);
-        g3.connect(this.lp);
-        // noise for mud splash / water / winch
-        const len = ctx.sampleRate * 1.5;
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        master.gain.value = this.muted ? 0 : 0.7;
+        master.connect(comp);
+        // shared noise buffer
+        const len = ctx.sampleRate * 2;
+        const buf = (this.buf = ctx.createBuffer(1, len, ctx.sampleRate));
         const d = buf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-        this.noise = ctx.createBufferSource();
-        this.noise.buffer = buf;
-        this.noise.loop = true;
-        this.bp = ctx.createBiquadFilter();
-        this.bp.type = 'bandpass';
-        this.bp.frequency.value = 600;
-        this.bp.Q.value = 0.8;
-        this.ng = ctx.createGain();
-        this.ng.gain.value = 0;
-        this.noise.connect(this.bp);
-        this.bp.connect(this.ng);
-        this.ng.connect(master);
+        const noise = () => {
+          const n = ctx.createBufferSource();
+          n.buffer = buf;
+          n.loop = true;
+          n.loopStart = Math.random();
+          return n;
+        };
+        const filt = (type, f, q) => {
+          const b = ctx.createBiquadFilter();
+          b.type = type;
+          b.frequency.value = f;
+          b.Q.value = q || 0.7;
+          return b;
+        };
+        const gain = (v) => {
+          const g = ctx.createGain();
+          g.gain.value = v || 0;
+          return g;
+        };
+        const srcs = [];
+        // --- engine: buzzy firing pulse train -> soft clipper -> lowpass
+        const harm = 24,
+          re = new Float32Array(harm),
+          im = new Float32Array(harm);
+        for (let n = 1; n < harm; n++) im[n] = (n % 2 ? 1 : 0.6) / Math.pow(n, 0.75);
+        this.pulse = ctx.createOscillator();
+        this.pulse.setPeriodicWave(ctx.createPeriodicWave(re, im));
+        const shaper = ctx.createWaveShaper();
+        const curve = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) {
+          const x = (i / 1023) * 2 - 1;
+          curve[i] = Math.tanh(x * 2.2);
+        }
+        shaper.curve = curve;
+        this.engLP = filt('lowpass', 500, 1.2);
+        this.engG = gain(0);
+        this.pulse.connect(shaper);
+        shaper.connect(this.engLP);
+        this.engLP.connect(this.engG);
+        this.engG.connect(master);
+        // crank rumble an octave down
+        this.sub = ctx.createOscillator();
+        this.sub.type = 'triangle';
+        this.subG = gain(0);
+        this.sub.connect(this.subG);
+        this.subG.connect(master);
+        // injector clatter: band-passed noise chopped at the firing frequency
+        const cn = noise();
+        const cbp = filt('bandpass', 2900, 1.3);
+        this.clatAM = gain(0.5);
+        this.clatLFO = ctx.createOscillator();
+        this.clatLFO.type = 'square';
+        const lfoDepth = gain(0.5);
+        this.clatLFO.connect(lfoDepth);
+        lfoDepth.connect(this.clatAM.gain);
+        this.clatG = gain(0);
+        cn.connect(cbp);
+        cbp.connect(this.clatAM);
+        this.clatAM.connect(this.clatG);
+        this.clatG.connect(master);
+        // exhaust roar
+        const en = noise();
+        this.roarBP = filt('bandpass', 160, 0.9);
+        this.roarG = gain(0);
+        en.connect(this.roarBP);
+        this.roarBP.connect(this.roarG);
+        this.roarG.connect(master);
+        // turbo whistle
+        this.turbo = ctx.createOscillator();
+        this.turbo.type = 'sine';
+        this.turboG = gain(0);
+        this.turbo.connect(this.turboG);
+        this.turboG.connect(master);
+        // --- tyres and ground
+        const gn = noise();
+        const ghp = filt('highpass', 1700, 0.6);
+        this.crunchG = gain(0);
+        gn.connect(ghp);
+        ghp.connect(this.crunchG);
+        this.crunchG.connect(master);
+        const mn = noise();
+        this.mudBP = filt('bandpass', 380, 2.2);
+        this.mudG = gain(0);
+        mn.connect(this.mudBP);
+        this.mudBP.connect(this.mudG);
+        this.mudG.connect(master);
+        const wn = noise();
+        this.waterBP = filt('bandpass', 700, 0.8);
+        this.waterG = gain(0);
+        wn.connect(this.waterBP);
+        this.waterBP.connect(this.waterG);
+        this.waterG.connect(master);
+        // --- winch whine, rain hiss, reverse beeper
         this.wh = ctx.createOscillator();
         this.wh.type = 'triangle';
-        this.whg = ctx.createGain();
-        this.whg.gain.value = 0;
+        this.whg = gain(0);
         this.wh.connect(this.whg);
         this.whg.connect(master);
-        // rain hiss: high-passed noise
-        this.rn = ctx.createBufferSource();
-        this.rn.buffer = buf;
-        this.rn.loop = true;
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = 2400;
-        this.rg = ctx.createGain();
-        this.rg.gain.value = 0;
-        this.rn.connect(hp);
-        hp.connect(this.rg);
+        const rn = noise();
+        const rhp = filt('highpass', 2400, 0.5);
+        this.rg = gain(0);
+        rn.connect(rhp);
+        rhp.connect(this.rg);
         this.rg.connect(master);
-        for (const o of [this.o1, this.o2, this.o3, this.noise, this.wh, this.rn]) o.start();
+        this.beep = ctx.createOscillator();
+        this.beep.type = 'square';
+        this.beep.frequency.value = 1150;
+        this.beepG = gain(0);
+        const beepLP = filt('lowpass', 2500, 0.7);
+        this.beep.connect(beepLP);
+        beepLP.connect(this.beepG);
+        this.beepG.connect(master);
+        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep]) o.start();
       } catch (e) {
         this.ctx = null;
       }
     }
     setMuted(m) {
       this.muted = m;
-      if (this.master) this.master.gain.value = m ? 0 : 0.55;
+      if (this.master) this.master.gain.value = m ? 0 : 0.7;
     }
-    update(v, splash, reeling, rain) {
-      if (!this.ctx || !v) return;
-      const t = this.ctx.currentTime;
-      // bigger engines idle lower and rev slower
-      const heavy = DR.clamp((v.spec.mass - 1500) / 9000, 0, 1);
-      const base = 44 - heavy * 20;
-      const f = base + v.rpm * (120 - heavy * 55);
-      this.o1.frequency.setTargetAtTime(f, t, 0.06);
-      this.o2.frequency.setTargetAtTime(f * 1.012, t, 0.06);
-      this.o3.frequency.setTargetAtTime(f * 0.5, t, 0.06);
-      this.lp.frequency.setTargetAtTime(260 + v.rpm * 900 + v.thr * 500, t, 0.08);
-      const on = v.rpm > 0.01 ? 1 : 0;
-      this.eg.gain.setTargetAtTime(on * (0.09 + v.thr * 0.13), t, 0.08);
-      this.ng.gain.setTargetAtTime(Math.min(0.5, splash * 0.35), t, 0.05);
-      this.bp.frequency.setTargetAtTime(v.submerged > 0.05 ? 900 : 420, t, 0.1);
-      this.wh.frequency.setTargetAtTime(reeling ? 180 + Math.min(1, v.winch ? v.winch.tension / v.spec.winch.force : 0) * 140 : 120, t, 0.1);
-      this.whg.gain.setTargetAtTime(reeling ? 0.05 : 0, t, 0.05);
-      this.rg.gain.setTargetAtTime((rain || 0) * 0.06, t, 0.3);
-    }
-    thud(strength) {
-      if (!this.ctx) return;
+    // short filtered noise burst (hiss, crunch, splat)
+    burst(type, f, q, vol, dur, delay) {
       const ctx = this.ctx,
-        t = ctx.currentTime;
-      const o = ctx.createOscillator();
+        t = ctx.currentTime + (delay || 0);
+      const n = ctx.createBufferSource();
+      n.buffer = this.buf;
+      const b = ctx.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = f;
+      b.Q.value = q;
       const g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(90, t);
-      o.frequency.exponentialRampToValueAtTime(35, t + 0.25);
-      g.gain.setValueAtTime(Math.min(0.8, 0.2 + strength * 0.08), t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.2));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      n.connect(b);
+      b.connect(g);
+      g.connect(this.master);
+      n.start(t, Math.random() * 1.5);
+      n.stop(t + dur + 0.05);
+    }
+    // pitched decaying tone (clunk body, pop)
+    tone(type, f0, f1, vol, dur, delay) {
+      const ctx = this.ctx,
+        t = ctx.currentTime + (delay || 0);
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g);
       g.connect(this.master);
       o.start(t);
-      o.stop(t + 0.32);
+      o.stop(t + dur + 0.02);
+    }
+    update(v, splash, reeling, rain, dt) {
+      if (!this.ctx || !v) return;
+      dt = dt || 1 / 60;
+      const t = this.ctx.currentTime;
+      const sp = v.spec;
+      // engine size: bigger trucks have more cylinders, lower revs and a deeper voice
+      const heavy = DR.clamp((sp.mass - 1500) / 9000, 0, 1);
+      const cyl = heavy > 0.3 ? 6 : 4;
+      const idle = 820 - heavy * 220,
+        redline = 3900 - heavy * 1500;
+      const on = v.rpm > 0.01;
+      const r01 = DR.clamp((v.rpm - 0.16) / 0.99, 0, 1.1);
+      const rpm = idle + r01 * (redline - idle);
+      const fire = ((rpm / 60) * cyl) / 2;
+      const load = v.thr;
+      this.pulse.frequency.setTargetAtTime(fire, t, 0.03);
+      this.sub.frequency.setTargetAtTime(fire / 2, t, 0.03);
+      this.clatLFO.frequency.setTargetAtTime(fire, t, 0.03);
+      this.engLP.frequency.setTargetAtTime(220 + r01 * 700 + load * 1300 * (1 - heavy * 0.3), t, 0.05);
+      this.engG.gain.setTargetAtTime(on ? 0.07 + load * 0.09 + r01 * 0.03 : 0, t, 0.06);
+      this.subG.gain.setTargetAtTime(on ? 0.05 + load * 0.05 + heavy * 0.04 : 0, t, 0.06);
+      this.clatG.gain.setTargetAtTime(on ? (0.022 + load * 0.03) * (0.6 + heavy * 0.6) : 0, t, 0.05);
+      this.roarBP.frequency.setTargetAtTime(110 + r01 * 220, t, 0.06);
+      this.roarG.gain.setTargetAtTime(on ? load * (0.08 + r01 * 0.1) : 0, t, 0.08);
+      // turbo spools up with load and revs, and blows off when the throttle snaps shut
+      const boostT = on ? load * DR.clamp(r01 * 1.3, 0, 1) : 0;
+      this.boost += (boostT - this.boost) * Math.min(1, dt * (boostT > this.boost ? 1.4 : 3));
+      this.turbo.frequency.setTargetAtTime(1800 + this.boost * 5200, t, 0.05);
+      this.turboG.gain.setTargetAtTime(this.boost * 0.012 * (0.5 + heavy), t, 0.05);
+      if (this.thrPrev > 0.6 && load < 0.15 && this.boost > 0.45) this.burst('highpass', 2600, 0.8, 0.05 * this.boost, 0.45);
+      this.thrPrev = load;
+      // gear changes: a clunk through the drivetrain, plus a puff of air on the big trucks
+      if (v.shifts !== this.lastShift) {
+        this.lastShift = v.shifts;
+        this.tone('sine', 95, 45, 0.12, 0.14);
+        this.burst('bandpass', 900, 1.5, 0.03, 0.08);
+        if (heavy > 0.3) this.burst('highpass', 3200, 0.7, 0.025, 0.22, 0.05);
+      }
+      // air brakes sigh when released after a firm stop
+      if (v.brk > 0.3) this.brkHeld += dt;
+      else {
+        if (this.brkHeld > 0.6 && heavy > 0.3) this.burst('highpass', 2800, 0.6, 0.06, 0.6);
+        this.brkHeld = 0;
+      }
+      // suspension: clunks on hard hits, rattles over rough ground, creaks when it twists
+      const bump = v.bump || 0;
+      v.bump = 0;
+      if (bump > 1.3 && t - this.lastBump > 0.1) {
+        this.lastBump = t;
+        const k = Math.min(1, (bump - 1.3) / 2.5);
+        this.tone('sine', 80 - heavy * 25, 38, 0.08 + k * 0.25, 0.18 + heavy * 0.08);
+        this.burst('lowpass', 600, 0.8, 0.05 + k * 0.18, 0.12);
+        if (k > 0.3) for (let i = 0; i < 3; i++) this.burst('bandpass', 2500 + Math.random() * 2500, 4, 0.02 * k, 0.03, 0.03 + Math.random() * 0.12);
+      } else if (bump > 0.5 && Math.random() < dt * 14 * (bump - 0.5)) this.burst('bandpass', 2200 + Math.random() * 3000, 5, 0.012, 0.025);
+      let art = 0;
+      for (let i = 0; i + 1 < v.wheels.length; i += 2) art += Math.abs((v.wheels[i].cv || 0) - (v.wheels[i + 1].cv || 0));
+      if (art > 0.6 && Math.abs(v.speedF) < 4 && t - this.lastCreak > 0.9 && Math.random() < dt * 3) {
+        this.lastCreak = t;
+        const f = 260 + Math.random() * 180;
+        this.tone('triangle', f, f * 0.8, 0.018, 0.35);
+      }
+      // ground: gravel crunch, mud squelch and sucking pops
+      let grav = 0,
+        mud = 0,
+        slipMud = 0;
+      const M = DR.MAT;
+      for (const w of v.wheels) {
+        if (!w.grounded) continue;
+        const s = Math.abs(w.vLong) + Math.abs(w.vLat) * 0.5;
+        if (w.mat === M.GRAVEL || w.mat === M.ROCK) grav += s;
+        else if (w.mat === M.DIRT) grav += s * 0.5;
+        else if (w.mat === M.MUD || w.mat === M.DEEP) {
+          mud += s;
+          slipMud = Math.max(slipMud, Math.abs(w.slip));
+        } else if (w.mat === M.SNOW) grav += s * 0.35;
+      }
+      const nw = v.wheels.length;
+      grav /= nw;
+      mud /= nw;
+      this.crunchG.gain.setTargetAtTime(Math.min(0.07, grav * 0.006) * (0.6 + Math.random() * 0.8), t, 0.02);
+      this.mudBP.frequency.setTargetAtTime(260 + Math.random() * 260 + Math.min(slipMud, 6) * 30, t, 0.03);
+      this.mudG.gain.setTargetAtTime(Math.min(0.12, mud * 0.012 + Math.min(slipMud, 6) * 0.01) * (0.5 + Math.random()), t, 0.03);
+      if ((mud > 0.2 || slipMud > 1.5) && Math.random() < dt * (1.5 + slipMud * 1.2)) {
+        this.tone('sine', 140 + Math.random() * 80, 55, 0.05 + Math.min(slipMud, 5) * 0.012, 0.09);
+        this.burst('bandpass', 500 + Math.random() * 400, 2, 0.03, 0.07);
+      }
+      this.waterBP.frequency.setTargetAtTime(v.submerged > 0.05 ? 900 : 500, t, 0.1);
+      this.waterG.gain.setTargetAtTime(Math.min(0.45, splash * 0.3), t, 0.05);
+      // winch, rain, reverse beeper
+      this.wh.frequency.setTargetAtTime(reeling ? 180 + Math.min(1, v.winch ? v.winch.tension / sp.winch.force : 0) * 140 : 120, t, 0.1);
+      this.whg.gain.setTargetAtTime(reeling ? 0.05 : 0, t, 0.05);
+      this.rg.gain.setTargetAtTime((rain || 0) * 0.06, t, 0.3);
+      const reversing = on && heavy > 0.3 && (v.gear === 'R' || v.gearLabel === 'R') && v.speedF < -0.2;
+      this.beepT = reversing ? this.beepT + dt : 0;
+      this.beepG.gain.setTargetAtTime(reversing && this.beepT % 0.9 < 0.45 ? 0.035 : 0, t, 0.01);
+    }
+    thud(strength) {
+      if (!this.ctx) return;
+      this.tone('sine', 90, 35, Math.min(0.8, 0.2 + strength * 0.08), 0.3);
+      this.burst('lowpass', 700, 0.7, Math.min(0.5, 0.08 + strength * 0.05), 0.2);
+      // body panels and loose parts rattle after a hit
+      for (let i = 0; i < Math.min(6, strength); i++) this.burst('bandpass', 1800 + Math.random() * 3500, 5, 0.025, 0.04, 0.04 + Math.random() * 0.25);
     }
     chime() {
       if (!this.ctx) return;

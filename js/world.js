@@ -520,9 +520,16 @@
           }
         }
       }
+      // remember each road cell's sideways offset from the centre line, for the wheel-track shading
+      T.rlat = new Int8Array(nT).fill(-128);
+      T.rtyp = new Uint8Array(nT);
       for (let k = 0; k < nT; k++) {
         const w = roadW[k];
         if (w <= 0) continue;
+        if (w > 0.05) {
+          T.rlat[k] = DR.clamp(Math.round(roadLat[k] / 0.06), -126, 126);
+          T.rtyp[k] = roadT[k];
+        }
         const lat = Math.abs(roadLat[k]);
         const main = roadT[k] !== 2;
         const groove = main ? 0.085 * Math.exp(-(((lat - 0.85) / 0.24) ** 2)) : 0.03 * Math.exp(-(((lat - 0.8) / 0.3) ** 2));

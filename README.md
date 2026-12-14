@@ -47,12 +47,12 @@ The career saves to localStorage automatically.
 
 ## How it works
 
-- `js/terrain.js`: a 768 m heightfield at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss, snow). Tyres sink, push berms and dig ruts that stay.
+- `js/terrain.js`: a 768 m heightfield (with a shader for wheel-worn roads, gravel, lumpy wet mud and puddles that fill in the rain) at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss, snow). Tyres sink, push berms and dig ruts that stay.
 - `js/world.js`: procedural valley (river, mountains, roads, mud pits, ponds, forest, camps, caches), seeded so it's the same every time.
-- `js/vehicle.js`: specs, upgrades and custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tyre forces, open and locked differentials, auto, low and reverse gears, mud suction and tyre clogging, buoyancy, water intake, the winch rope (to trees or other trucks), collisions and damage.
-- `js/models.js`: detailed truck models with working suspension, steering, wipers, beacons, winch drums, mud build-up and cargo.
+- `js/vehicle.js`: specs, upgrades and custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tyre forces with load sensitivity, dampers that resist rebound more than bump, anti-roll, an engine torque curve with flywheel inertia, open and locked differentials, auto (with timed shifts), low and reverse gears, mud suction and tyre clogging, buoyancy, water intake, the winch rope (to trees or other trucks), collisions and damage.
+- `js/models.js`: detailed truck models with working suspension, steering, wipers, beacons and winch drums. Cabs rock on their mounts, loads shift against their straps, whip antennas swing and tyres squash under load. Mud creeps up the body with drips and splatter, wet and shiny when fresh.
 - `js/progress.js`, `js/menu.js`: contracts, ranks, trials, caches, achievements, the garage and the save data.
-- `js/scenery.js`, `js/fx.js`: forest, sky, river and ponds, rain, particles and WebAudio sound.
+- `js/scenery.js`, `js/fx.js`: forest, sky, river and ponds, rain, mud clods, spray and drips, and synthesised sound (a diesel engine with injector clatter and turbo, gear shifts, air brakes, suspension clunks and rattles, gravel crunch, mud squelch, water and a reverse beeper).
 - `js/ui.js`, `js/main.js`: touch HUD, minimap with fog of war, camera, fleet, game loop and weather.
 
 Graphics presets (Low, Medium, High) change resolution, shadows, grass, rain density and view distance. The game also adjusts resolution on the fly to hold the frame rate.
