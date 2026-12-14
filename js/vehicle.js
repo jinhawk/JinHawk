@@ -742,6 +742,7 @@
         }
         const L = sp.restLen;
         if (sc >= L) {
+          if (w.grounded && w.prevComp > 0.05 && (w.cv || 0) < -1.2) this.topOut = Math.max(this.topOut || 0, -w.cv);
           w.grounded = false;
           w.comp = 0;
           w.prevComp = 0;
@@ -759,8 +760,16 @@
         w.comp = comp;
         w.cv = cv;
         if (cv > this.bump) this.bump = cv;
-        // dampers resist rebound harder than bump, like real shocks
-        let Fs = sp.k * comp + sp.c * (cv > 0 ? 0.85 : 1.3) * cv;
+        // progressive spring, dampers that resist rebound harder than bump, and a rubber bump
+        // stop over the last 15% of travel that also soaks up the hit
+        const cr = comp / L;
+        let Fs = sp.k * comp * (1 + 0.6 * cr * cr) + sp.c * (cv > 0 ? 0.85 : 1.3) * cv;
+        if (cr > 0.85) {
+          const into = comp - 0.85 * L;
+          Fs += sp.k * 9 * into * (1 + into / (0.15 * L)) + (cv > 0 ? sp.c * 2.2 * cv : 0);
+          if (cv > 0.6 && !w.onStop) this.stopHit = Math.max(this.stopHit || 0, cv);
+          w.onStop = true;
+        } else w.onStop = false;
         if (comp > L) Fs += sp.k * 6 * (comp - L);
         Fs = DR.clamp(Fs, 0, m * G * 3);
         w.N = Fs;

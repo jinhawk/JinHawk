@@ -13,8 +13,61 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
              mix(mix(drH3(i+vec3(0,0,1)),drH3(i+vec3(1,0,1)),f.x), mix(drH3(i+vec3(0,1,1)),drH3(i+vec3(1,1,1)),f.x),f.y), f.z); }
 `;
 
-  // Adds a mud layer that creeps up from the bottom as uMud rises.
-  DR.mudify = function (mat, U, strength) {
+  // HD surface detail shared by every truck: a tileable 512 px texture sampled triplanar in
+  // object space. r: fine grain (orange peel, rubber, cast metal), g: scratches and chips,
+  // b: large blotches (grime, rust, sun-faded patches).
+  let WEAR = null;
+  function wearTexture() {
+    if (WEAR) return WEAR;
+    const S = 512;
+    const c = DR.noiseCanvas(S, 913, [
+      [{ cells: 128, amp: 0.55 }, { cells: 256, amp: 0.45 }],
+      [{ cells: 4, amp: 1 }],
+      [{ cells: 8, amp: 0.55 }, { cells: 24, amp: 0.3 }, { cells: 64, amp: 0.15 }],
+    ]);
+    const x = c.getContext('2d');
+    const img = x.getImageData(0, 0, S, S);
+    // scratches: thin wandering strokes and chips drawn into the green channel
+    const sc = document.createElement('canvas');
+    sc.width = sc.height = S;
+    const g = sc.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, S, S);
+    const r = DR.rng(4711);
+    g.lineCap = 'round';
+    for (let i = 0; i < 260; i++) {
+      const x0 = r() * S,
+        y0 = r() * S,
+        a = r() * Math.PI * 2,
+        len = 6 + r() * r() * 90;
+      g.strokeStyle = `rgba(255,255,255,${0.35 + r() * 0.65})`;
+      g.lineWidth = 0.5 + r() * 1.4;
+      g.beginPath();
+      g.moveTo(x0, y0);
+      g.quadraticCurveTo(x0 + Math.cos(a + 0.3) * len * 0.5, y0 + Math.sin(a + 0.3) * len * 0.5, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+      g.stroke();
+    }
+    for (let i = 0; i < 120; i++) {
+      g.fillStyle = `rgba(255,255,255,${0.5 + r() * 0.5})`;
+      g.beginPath();
+      g.arc(r() * S, r() * S, 0.8 + r() * r() * 4, 0, Math.PI * 2);
+      g.fill();
+    }
+    const sd = g.getImageData(0, 0, S, S).data;
+    for (let i = 0; i < S * S; i++) img.data[i * 4 + 1] = sd[i * 4];
+    x.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    WEAR = t;
+    return t;
+  }
+
+  // Adds the wear detail and a mud layer that creeps up from the bottom as uMud rises.
+  // strength: how readily mud sticks; wear: scratches, grime and grain (0 = none).
+  DR.mudify = function (mat, U, strength, wear) {
+    wear = wear === undefined ? 1 : wear;
+    const tex = wearTexture();
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uMud = U.mud;
       sh.uniforms.uMudLo = U.lo;
@@ -22,14 +75,28 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
       sh.uniforms.uMudCol = U.col;
       sh.uniforms.uMudK = { value: strength || 1 };
       sh.uniforms.uMudWet = U.wet || { value: 0 };
+      sh.uniforms.uWear = { value: tex };
+      sh.uniforms.uWearK = { value: wear };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet;\nuniform vec3 uMudCol;\n' + NOISE_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet, uWearK;\nuniform vec3 uMudCol;\nuniform sampler2D uWear;\n' + NOISE_GLSL +
+          `vec3 wearTri(float sc){ vec3 bw = abs(normalize(vBN)); bw = pow(bw, vec3(4.0)); bw /= (bw.x + bw.y + bw.z + 1e-4);
+  return texture2D(uWear, vBP.zy * sc).rgb * bw.x + texture2D(uWear, vBP.xz * sc).rgb * bw.y + texture2D(uWear, vBP.xy * sc).rgb * bw.z; }`)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+vec3 wT = wearTri(1.35);
+vec3 wB = wearTri(0.31);
+float wScr = smoothstep(0.25, 0.75, wT.g) * smoothstep(0.35, 0.75, wB.b) * uWearK;
+float wGrime = smoothstep(0.38, 0.18, wB.b) * uWearK;
+// chips and scratches show lighter primer / bare metal; grime and faded patches dull the finish
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.4, 0.37), wScr * 0.45);
+diffuseColor.rgb *= 1.0 - wGrime * 0.1 + (wT.r - 0.5) * 0.06 * uWearK;
+// low-down road dust
+float wDust = (1.0 - smoothstep(uMudLo, uMudLo + (uMudHi - uMudLo) * 0.7, vBP.y)) * 0.25 * uWearK;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.32, 0.26), wDust * (0.5 + 0.5 * wB.r));
 float mN = drNoise(vBP*3.3)*0.6 + drNoise(vBP*11.0)*0.4;
 float mH = clamp((vBP.y - uMudLo)/(uMudHi - uMudLo), 0.0, 1.0);
 // vertical drip streaks below the mud line and flung specks above it
@@ -41,9 +108,28 @@ mudK = max(mudK, speck * 0.9);
 mudK *= mix(1.0, 0.4, smoothstep(0.55, 0.95, vBN.y));
 diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet), mudK);`
         )
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMudWet), mudK);');
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor + (wT.r - 0.5) * 0.12 * uWearK + wScr * 0.25 + wGrime * 0.2, 0.03, 1.0);
+roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMudWet), mudK);`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+{
+  // micro relief: grain, scratch grooves and mud lumps, faded out with distance
+  float wFade = 1.0 - smoothstep(4.0, 22.0, length(vViewPosition));
+  float bh = ((wT.r - 0.5) * 0.0006 - wScr * 0.0005) * uWearK * wFade + mudK * mN * 0.006 * wFade;
+  vec2 dH = vec2(dFdx(bh), dFdy(bh));
+  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
+  vec3 R1 = cross(sY, normal), R2 = cross(normal, sX);
+  float det = dot(sX, R1);
+  normal = normalize(abs(det) * normal - sign(det) * (dH.x * R1 + dH.y * R2));
+}`
+        );
     };
-    mat.customProgramCacheKey = () => 'mud' + (strength || 1);
+    mat.customProgramCacheKey = () => 'mud' + (strength || 1) + '_' + wear;
     return mat;
   };
 
@@ -305,6 +391,48 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
     return t;
   }
 
+  // tyre sidewall: brand-free lettering around the ring, drawn in polar layout
+  function sidewallTexture(spec) {
+    const key = 'sw' + spec.id;
+    if (geoCache.has(key)) return geoCache.get(key);
+    const S = 512,
+      c = document.createElement('canvas');
+    c.width = c.height = S;
+    const x = c.getContext('2d');
+    x.translate(S / 2, S / 2);
+    const R = S * 0.5 * (0.77 / 0.9);
+    const size = Math.round(S * 0.036);
+    x.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const words = ['DEEP RUT', 'MUD TERRAIN', `${Math.round(spec.wheelR * 2 * 39.37)}x${Math.round(spec.wheelW * 39.37)}`, 'M+S', 'DEEP RUT', 'TRACTION'];
+    x.fillStyle = 'rgba(150,150,142,0.85)';
+    let a = 0;
+    for (const wd of words) {
+      for (const ch of wd) {
+        x.save();
+        x.rotate(a);
+        x.translate(0, -R);
+        x.fillText(ch, 0, 0);
+        x.restore();
+        a += (x.measureText(ch).width + 2) / R;
+      }
+      a += 0.32;
+    }
+    // moulded rings
+    x.strokeStyle = 'rgba(120,120,112,0.5)';
+    x.lineWidth = 2;
+    for (const rr of [R - size * 1.1, R + size * 1.1]) {
+      x.beginPath();
+      x.arc(0, 0, rr, 0, Math.PI * 2);
+      x.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    geoCache.set(key, t);
+    return t;
+  }
   function plateTexture(text) {
     const c = document.createElement('canvas');
     c.width = 256;
@@ -328,28 +456,32 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
 
   // ---------------------------------------------------------------- materials
   function makeMats(o, U) {
-    const std = (p, mud) => {
+    const std = (p, mud, wear) => {
       const m = new THREE.MeshStandardMaterial(p);
-      return mud ? DR.mudify(m, U, mud) : m;
+      return mud ? DR.mudify(m, U, mud, wear) : m;
     };
+    // factory paint: a clear coat over the colour gives the deep, sharp reflections of real paint
+    const coat = (p, wear) => DR.mudify(new THREE.MeshPhysicalMaterial(Object.assign({ clearcoat: 0.55, clearcoatRoughness: 0.22 }, p)), U, 1, wear);
     return {
-      paint: std({ color: o.paint, roughness: 0.38, metalness: 0.25 }, 1),
-      paint2: std({ color: o.paint2, roughness: 0.45, metalness: 0.15 }, 1),
-      trim: std({ color: 0x232524, roughness: 0.7, metalness: 0.1 }, 1.2),
-      frame: std({ color: o.frame || 0x2a2b28, roughness: 0.6, metalness: 0.45 }, 1.4),
-      chrome: std({ color: 0xb9bcb8, roughness: 0.22, metalness: 0.9 }, 1),
-      glass: std({ color: 0x1d2a30, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.42, depthWrite: false }, 0.5),
-      lens: new THREE.MeshStandardMaterial({ color: 0xf2efe6, emissive: 0xfff1cc, emissiveIntensity: 0.15, roughness: 0.15 }),
-      tail: new THREE.MeshStandardMaterial({ color: 0x8a1810, emissive: 0xff2a10, emissiveIntensity: 0.25, roughness: 0.3 }),
-      amber: new THREE.MeshStandardMaterial({ color: 0xc87a12, emissive: 0xff9a1a, emissiveIntensity: 0.2, roughness: 0.3, transparent: true, opacity: 0.9 }),
-      wood: std({ color: 0x7a5a3c, roughness: 0.9 }, 1),
-      tire: std({ color: 0x1c1c1a, roughness: 0.93 }, 1.6),
-      rim: std({ color: o.rim || 0x5c5f58, roughness: 0.42, metalness: 0.55 }, 1.4),
+      paint: coat({ color: o.paint, roughness: 0.42, metalness: 0.18 }, 1),
+      paint2: coat({ color: o.paint2, roughness: 0.48, metalness: 0.12 }, 1),
+      trim: std({ color: 0x232524, roughness: 0.72, metalness: 0.08 }, 1.2, 0.8),
+      frame: std({ color: o.frame || 0x2a2b28, roughness: 0.62, metalness: 0.45 }, 1.4, 1.4),
+      chrome: std({ color: 0xc2c5c1, roughness: 0.16, metalness: 0.95 }, 1, 0.45),
+      glass: std({ color: 0x1d2a30, roughness: 0.03, metalness: 0.2, transparent: true, opacity: 0.42, depthWrite: false }, 0.5, 0.2),
+      lens: new THREE.MeshStandardMaterial({ color: 0xf2efe6, emissive: 0xfff1cc, emissiveIntensity: 0.15, roughness: 0.12 }),
+      tail: new THREE.MeshStandardMaterial({ color: 0x8a1810, emissive: 0xff2a10, emissiveIntensity: 0.25, roughness: 0.25 }),
+      amber: new THREE.MeshStandardMaterial({ color: 0xc87a12, emissive: 0xff9a1a, emissiveIntensity: 0.2, roughness: 0.25, transparent: true, opacity: 0.9 }),
+      wood: std({ color: 0x7a5a3c, roughness: 0.9 }, 1, 1.6),
+      tire: std({ color: 0x1c1c1a, roughness: 0.93 }, 1.6, 0.6),
+      rim: std({ color: o.rim || 0x5c5f58, roughness: 0.42, metalness: 0.55 }, 1.4, 1.2),
       seat: new THREE.MeshStandardMaterial({ color: 0x2d2a26, roughness: 0.85 }),
       skin: new THREE.MeshStandardMaterial({ color: 0xc89878, roughness: 0.7 }),
       cloth: new THREE.MeshStandardMaterial({ color: o.cloth || 0x3c4a5a, roughness: 0.9 }),
-      canvas: std({ color: 0x6d6650, roughness: 0.95 }, 0.8),
-      green: std({ color: 0x3f5a34, roughness: 0.6 }, 0.8),
+      canvas: std({ color: 0x6d6650, roughness: 0.95 }, 0.8, 1),
+      green: std({ color: 0x3f5a34, roughness: 0.6 }, 0.8, 1),
+      disc: std({ color: 0x8a8682, roughness: 0.35, metalness: 0.85 }, 1.2, 1.6),
+      rubber: std({ color: 0x151515, roughness: 0.8 }, 1.2, 0.5),
     };
   }
 
@@ -408,7 +540,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
     const hub = new THREE.CylinderGeometry(r * 0.17, r * 0.22, w * 0.2, 10, 1);
     hub.rotateZ(Math.PI / 2);
     parts.push({ geo: hub, m: M4(w * 0.3, 0, 0) });
-    const bolt = new THREE.CylinderGeometry(r * 0.025, r * 0.025, 0.06, 6);
+    const bolt = new THREE.CylinderGeometry(r * 0.032, r * 0.032, 0.06, 6);
     bolt.rotateZ(Math.PI / 2);
     const nb = style === 'ag' ? 10 : 8;
     for (let i = 0; i < nb; i++) {
@@ -673,7 +805,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
     ctx.spare = { r: sp.wheelR * 0.98, w: sp.wheelW, x: 0.28, y: 0.55, z: -2.46, rx: Math.PI / 2 };
     ctx.snorkel = [[-0.9, 0.32, 1.78], [-0.92, 0.55, 1.3], [-0.87, 1.15, 1.1], [-0.85, 1.48, 1.05]];
     ctx.drumAt = [0, -0.02, 2.56];
-    ctx.decal = { x: 0.892, y: 0.28, z: 0.6, w: 0.72 };
+    ctx.decal = { x: 0.892, y: 0.3, z: 0.38, w: 0.58 };
     ctx.plates = [{ x: 0, y: -0.09, z: 2.475, w: 0.52, ry: 0 }, { x: -0.3, y: -0.17, z: -2.455, w: 0.46, ry: Math.PI }];
     ctx.antenna = [0.8, 0.52, 1.95, 1.3];
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
@@ -952,18 +1084,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
   }
 
   const LOOK = {
-    ferret: { paint: 0x8fae2f, paint2: 0x2b2d2a, rim: 0x2d2f2c, cloth: 0x7a3a2a, fn: ferret, num: '03', ink: '#1c1e1a' },
+    ferret: { susp: 'coil', paint: 0x8fae2f, paint2: 0x2b2d2a, rim: 0x2d2f2c, cloth: 0x7a3a2a, fn: ferret, num: '03', ink: '#1c1e1a' },
     marten: {
-      fn: marten, num: '11', tire: 2, rim: 0x1d1e1d, frame: 0x1c1d1c,
+      fn: marten, num: '11', tire: 2, susp: 'coil', rim: 0x1d1e1d, frame: 0x1c1d1c,
       liv: [
         { paint: 0xd9621c, paint2: 0xd9621c, ink: '#1c1c1a' },
         { paint: 0xc9ccca, paint2: 0xeeeeea, ink: '#1c1c1a' },
       ],
     },
-    wolf: { paint: 0x3f6f8f, paint2: 0xc9ccc8, rim: 0x8c8f8b, fn: wolf, num: '27', ink: '#eef0ea' },
-    ox: { paint: 0xa8322a, paint2: 0xe4dccb, rim: 0xd8b23a, cloth: 0x4a5a3a, fn: ox, num: '42', ink: '#f2ead8', tire: 'ag' },
-    bison: { paint: 0x5d683b, paint2: 0x4e5832, rim: 0x5c5f58, fn: bison, num: '58', ink: '#e8e2cc' },
-    mammoth: { paint: 0xd9a521, paint2: 0x3a3c38, rim: 0x3a3c38, cloth: 0x5a3a2a, fn: mammoth, num: '86', ink: '#1c1e1a' },
+    wolf: { susp: 'coil', paint: 0x3f6f8f, paint2: 0xc9ccc8, rim: 0x8c8f8b, fn: wolf, num: '27', ink: '#eef0ea' },
+    ox: { susp: 'leaf', paint: 0xa8322a, paint2: 0xe4dccb, rim: 0xd8b23a, cloth: 0x4a5a3a, fn: ox, num: '42', ink: '#f2ead8', tire: 'ag' },
+    bison: { susp: 'leaf', paint: 0x5d683b, paint2: 0x4e5832, rim: 0x5c5f58, fn: bison, num: '58', ink: '#e8e2cc' },
+    mammoth: { susp: 'leaf', paint: 0xd9a521, paint2: 0x3a3c38, rim: 0x3a3c38, cloth: 0x5a3a2a, fn: mammoth, num: '86', ink: '#1c1e1a' },
   };
 
   // ---------------------------------------------------------------- cargo
@@ -1179,8 +1311,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
     const tireStyle = look.tire || (spec.tyreLevel || 0);
     const tireMat = mats.tire.clone();
     const rimMat = mats.rim.clone();
-    DR.mudify(tireMat, WU, 1.8);
-    DR.mudify(rimMat, WU, 1.5);
+    DR.mudify(tireMat, WU, 1.8, 0.6);
+    DR.mudify(rimMat, WU, 1.5, 1.2);
+    const discMat = mats.disc.clone();
+    DR.mudify(discMat, WU, 1.2, 1.6);
+    // raised sidewall lettering, one texture per truck
+    const swMat = DR.mudify(new THREE.MeshStandardMaterial({ map: sidewallTexture(spec), transparent: true, roughness: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), WU, 1.8, 0);
     const wheels = [];
     const ax = spec.axles;
     for (let i = 0; i < ax.length * 2; i++) {
@@ -1194,6 +1330,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
       const rm = new THREE.Mesh(rimGeo(r, w, look.tire), rimMat);
       t.castShadow = rm.castShadow = true;
       inner.add(t, rm);
+      // sidewall lettering on both faces, and a vented brake disc inside the rim
+      for (const sd of [1, -1]) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.64, r * 0.9, 48, 1), swMat);
+        ring.rotation.y = (sd * Math.PI) / 2;
+        ring.position.x = sd * (w / 2) * 1.04;
+        inner.add(ring);
+      }
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.44, r * 0.44, 0.03, 24), discMat);
+      disc.rotation.z = Math.PI / 2;
+      disc.position.x = -w * 0.08;
+      inner.add(disc);
       // left wheels (odd index sits at -x) face their rims outwards
       if (i % 2 === 1) inner.rotation.z = Math.PI;
       pivot.add(inner);
@@ -1241,14 +1388,99 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
       links.push({ m, a: new V3(L.a[0], L.a[1], L.a[2]), wi: L.wi, off: new V3(L.off[0], L.off[1], L.off[2]), rad });
     };
     for (const L of ctx.arms || []) addLink(L, 0.03, mats.frame);
-    for (const L of ctx.shocks || []) addLink(L, 0.04, mats.chrome);
+    // shock absorbers: a fat damper body on the axle end, a chrome shaft sliding into it,
+    // and on coil-sprung trucks a spring wound round it that squeezes with the travel
+    const susp = look.susp || 'coil';
+    const shocks = [];
+    const bodyGeo = unitCyl(1, 12),
+      shaftGeo = unitCyl(1, 8);
+    const addShock = (L, rad) => {
+      const body = new THREE.Mesh(bodyGeo, mats.frame);
+      const shaft = new THREE.Mesh(shaftGeo, mats.chrome);
+      const boot = new THREE.Mesh(bodyGeo, mats.rubber);
+      body.castShadow = shaft.castShadow = true;
+      group.add(body, shaft, boot);
+      const sh = { body, shaft, boot, a: new V3(L.a[0], L.a[1], L.a[2]), wi: L.wi, off: new V3(L.off[0], L.off[1], L.off[2]), rad, spring: null };
+      if (susp === 'coil') {
+        // build the coil at its static length so the wire keeps its thickness as it compresses
+        const axl = ax[L.wi >> 1];
+        const wx = (L.wi % 2 ? -1 : 1) * ((axl.track || spec.track) / 2),
+          wy = (axl.y !== undefined ? axl.y : spec.mountY || 0) - spec.restLen * 0.55;
+        const H0 = Math.max(0.12, Math.hypot(L.a[0] - (wx + L.off[0]), L.a[1] - (wy + L.off[1]), L.a[2] - (axl.z + L.off[2])) - 0.08);
+        const Rs = rad * 2.6,
+          turns = 7,
+          pts = [];
+        for (let i = 0; i <= turns * 16; i++) {
+          const t = i / (turns * 16),
+            a = t * turns * TAU;
+          pts.push(new V3(Math.cos(a) * Rs, t * H0, Math.sin(a) * Rs));
+        }
+        sh.H0 = H0;
+        const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), turns * 16, Math.max(0.008, rad * 0.32), 5, false);
+        const spring = new THREE.Mesh(geo, mats.paint2);
+        spring.castShadow = true;
+        group.add(spring);
+        sh.spring = spring;
+      }
+      shocks.push(sh);
+    };
+    for (const L of ctx.shocks || []) addShock(L, 0.032);
     if (!ctx.shocks) {
       // default: a shock from the frame down to each hub
       for (let i = 0; i < wheels.length; i++) {
         const a = ax[i >> 1];
         const sd = i % 2 ? -1 : 1;
         const x = sd * (spec.track / 2 - (a.w || spec.wheelW) * 0.95);
-        addLink({ wi: i, a: [x, (spec.mountY || 0) + spec.restLen * 0.9 + 0.15, a.z + 0.18], off: [-sd * (a.w || spec.wheelW) * 0.85, 0.05, 0.12] }, 0.045, mats.chrome);
+        addShock({ wi: i, a: [x, (spec.mountY || 0) + spec.restLen * 0.9 + 0.15, a.z + 0.18], off: [-sd * (a.w || spec.wheelW) * 0.85, 0.05, 0.12] }, 0.036);
+      }
+    }
+    // leaf springs on the heavy trucks: two arms from the frame hangers to the axle that flex as it moves
+    const leaves = [];
+    if (susp === 'leaf') {
+      const leafGeo = new THREE.BoxGeometry(1, 1, 1);
+      leafGeo.translate(0, 0.5, 0);
+      for (const [l, r] of ctx.solid || []) {
+        for (const wi of [l, r]) {
+          const a = ax[wi >> 1];
+          const sd = wi % 2 ? -1 : 1;
+          const x = sd * (spec.track / 2 - (a.w || spec.wheelW) * 0.95 - 0.06);
+          const half = Math.min(0.62, spec.wheelR * 0.95);
+          const y = (spec.mountY || 0) - spec.restLen * 0.25;
+          for (const dz of [half, -half]) {
+            const pack = new THREE.Group();
+            for (let k = 0; k < 3; k++) {
+              const leaf = new THREE.Mesh(leafGeo, mats.frame);
+              leaf.scale.set(0.085, 1 - k * 0.22, 0.016);
+              leaf.position.z = -k * 0.018;
+              leaf.castShadow = true;
+              pack.add(leaf);
+            }
+            group.add(pack);
+            leaves.push({ g: pack, a: new V3(x, y, a.z + dz), wi, x });
+          }
+        }
+      }
+    }
+    // driveshafts from the gearbox to every live axle, with yokes so you can see them spin
+    const shafts = [];
+    if ((ctx.solid || []).length) {
+      const gz = ax.reduce((t, a) => t + a.z, 0) / ax.length;
+      const G = new V3(0, (spec.mountY || 0) - 0.06, gz + 0.3);
+      const sGeo = unitCyl(1, 8);
+      for (const a of axles) {
+        const g = new THREE.Group();
+        const inner = new THREE.Group();
+        const tube = new THREE.Mesh(sGeo, mats.frame);
+        tube.scale.set(0.04, 1, 0.04);
+        inner.add(tube);
+        for (const t of [0.04, 0.96]) {
+          const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.05, 0.05), mats.chrome);
+          yoke.position.y = t;
+          inner.add(yoke);
+        }
+        g.add(inner);
+        group.add(g);
+        shafts.push({ g, inner, ax: a, G });
       }
     }
     // winch drum and beacon
@@ -1311,6 +1543,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
       wipeT: 0,
       cabPivot,
       antenna,
+      shocks,
+      spec,
+      leaves,
+      shafts,
+      spinShaft: 0,
       // secondary motion state: body/cab roll, pitch and heave on their mounts
       sway: { r: 0, vr: 0, p: 0, vp: 0, h: 0, vh: 0, k: ctx.cab ? 1 : 0.45, f: ctx.cab ? 2.1 : 3.2 },
       wet: 0,
@@ -1374,6 +1611,55 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet
       l.m.position.copy(l.a);
       l.m.scale.set(l.rad, len, l.rad);
       l.m.quaternion.setFromUnitVectors(_up, _a.divideScalar(len));
+    }
+    // shocks telescope: the damper body stays on the hub, the shaft slides out of it
+    for (const sh of m.shocks) {
+      const w = v.wheels[sh.wi];
+      _b.set(w.x + sh.off.x, w.y - w.s + sh.off.y, w.z + sh.off.z);
+      _a.subVectors(sh.a, _b);
+      const len = _a.length() || 1e-3;
+      _a.divideScalar(len);
+      const bodyLen = Math.min(len * 0.95, 0.24 + m.spec.restLen * 0.5);
+      sh.body.position.copy(_b);
+      sh.body.quaternion.setFromUnitVectors(_up, _a);
+      sh.body.scale.set(sh.rad * 1.25, bodyLen, sh.rad * 1.25);
+      sh.boot.position.copy(sh.a);
+      sh.boot.quaternion.setFromUnitVectors(_up, _a.clone().negate());
+      sh.boot.scale.set(sh.rad * 1.05, Math.max(0.02, len - bodyLen) * 0.35, sh.rad * 1.05);
+      sh.shaft.position.copy(_b);
+      sh.shaft.quaternion.copy(sh.body.quaternion);
+      sh.shaft.scale.set(sh.rad * 0.42, len, sh.rad * 0.42);
+      if (sh.spring) {
+        sh.spring.position.copy(_b).addScaledVector(_a, 0.05);
+        sh.spring.quaternion.copy(sh.body.quaternion);
+        sh.spring.scale.set(1, Math.max(0.05, len - 0.08) / sh.H0, 1);
+      }
+    }
+    // leaf springs bend between the frame hangers and the axle
+    for (const lf of m.leaves) {
+      const w = v.wheels[lf.wi];
+      _b.set(lf.x, w.y - w.s + w.r * 0.28, w.z);
+      _a.subVectors(_b, lf.a);
+      const len = _a.length() || 1e-3;
+      lf.g.position.copy(lf.a);
+      lf.g.quaternion.setFromUnitVectors(_up, _a.divideScalar(len));
+      lf.g.scale.set(1, len, 1);
+    }
+    // driveshafts follow the axles and turn with the wheels
+    if (m.shafts.length && dt) {
+      let om = 0;
+      for (const w of v.wheels) om += w.omega;
+      m.spinShaft = (m.spinShaft + (om / v.wheels.length) * 4.1 * dt) % TAU;
+    }
+    for (const sf of m.shafts) {
+      _b.copy(sf.ax.g.position);
+      _b.y += 0.02;
+      _a.subVectors(_b, sf.G);
+      const len = _a.length() || 1e-3;
+      sf.g.position.copy(sf.G);
+      sf.g.quaternion.setFromUnitVectors(_up, _a.divideScalar(len));
+      sf.g.scale.set(1, len, 1);
+      sf.inner.rotation.y = m.spinShaft;
     }
     if (m.steer) m.steer.rotation.z = (v.steerVal || 0) * 2.4;
     // engine shake on the body

@@ -5,6 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const V3 = THREE.Vector3;
   const DT = 1 / 120;
+  const _UP = new THREE.Vector3(0, 1, 0);
   const Q_KEY = 'deeprut.quality';
   const SND_KEY = 'deeprut.sound';
   const store = DR.store;
@@ -211,7 +212,7 @@
       r.toneMapping = THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = 1.0;
       r.shadowMap.enabled = this.q.shadows;
-      r.shadowMap.type = THREE.PCFShadowMap;
+      r.shadowMap.type = this.qName === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
       this.pr = Math.min(window.devicePixelRatio || 1, this.q.pr);
       r.setPixelRatio(this.pr);
       this.scene = new THREE.Scene();
@@ -327,10 +328,50 @@
     }
 
     // ---------------- fleet ----------------
+    // soft dark patch under a truck that grounds it (ambient occlusion the shadow map misses)
+    makeBlob(v) {
+      if (!this.blobTex) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const x = c.getContext('2d');
+        const g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
+        g.addColorStop(0, 'rgba(0,0,0,0.62)');
+        g.addColorStop(0.55, 'rgba(0,0,0,0.38)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = g;
+        x.fillRect(0, 0, 128, 128);
+        this.blobTex = new THREE.CanvasTexture(c);
+        this.blobGeo = new THREE.PlaneGeometry(1, 1);
+        this.blobGeo.rotateX(-Math.PI / 2);
+      }
+      const m = new THREE.Mesh(this.blobGeo, new THREE.MeshBasicMaterial({ map: this.blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      m.renderOrder = 1;
+      const sz = v.spec.size;
+      m.userData.sx = sz[0] * 1.35;
+      m.userData.sz = sz[2] * 1.15;
+      this.scene.add(m);
+      return m;
+    }
+    placeBlob(v) {
+      const b = v.blob,
+        T = this.T;
+      const p = v.model.group.position;
+      const h = T.height(p.x, p.z);
+      const above = p.y - h;
+      b.visible = v.model.group.visible && above < 4;
+      if (!b.visible) return;
+      const n = T.normal(p.x, p.z, this._bn || (this._bn = new V3()));
+      b.position.set(p.x, h + 0.03, p.z);
+      b.quaternion.setFromUnitVectors(_UP, n);
+      b.rotateY(v.yaw());
+      b.scale.set(b.userData.sx, 1, b.userData.sz);
+      b.material.opacity = DR.clamp(1.4 - above / 2.2, 0, 1);
+    }
     makeVehicle(id, up) {
       const v = new DR.Vehicle(DR.SPECS[id], this.W, up);
       v.id = id;
       v.model = DR.buildVehicleModel(v.spec);
+      v.blob = this.makeBlob(v);
       v.events = this.events;
       v.awake = 1;
       v.still = 0;
@@ -438,6 +479,7 @@
       if (i < 0) return;
       const cur = this.v;
       this.scene.remove(v.model.group);
+      this.scene.remove(v.blob);
       this.fleet.splice(i, 1);
       this.active = Math.max(0, this.fleet.indexOf(cur));
     }
@@ -1226,6 +1268,7 @@
         const near = f === v || f.pos.distanceTo(v.pos) < 140;
         g.visible = near;
         if (near) f.model.update(f, run ? dt : 0, this.t, f === v ? o : null);
+        this.placeBlob(f);
       }
       this.spot.intensity = v.lights ? 160 : 0;
       this.cam.update(dt, v, !this.playing);
@@ -1276,7 +1319,7 @@
       }
       this.rope.update(v, this.hintAnchor, this.t);
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
-      this.audio.horn(run && this.input.horn, v.spec.mass > 5000);
+      this.audio.horn(run && this.input.horn);
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;

@@ -169,6 +169,26 @@
   // Synthesised sound: a diesel engine (firing pulses, injector clatter, exhaust roar, turbo),
   // gear shifts, air brakes, suspension clunks and rattles, gravel crunch, mud squelch, water,
   // winch, rain and a reverse beeper on the big trucks.
+  // Every truck has its own engine voice. wave: harmonic recipe of the firing pulses;
+  // cyl and idle/red set the pitch; lope: uneven firing (V8 burble, tractor chug) as a fraction of
+  // the volume; clat: diesel injector clatter; roar: exhaust; turbo; pops: crackle on the overrun;
+  // whine: gearbox whine; horn: [Hz...] and whether it is an air horn.
+  DR.ENGINE_SOUND = {
+    ferret: { wave: 'petrol', cyl: 4, idle: 980, red: 7200, lope: 0.05, clat: 0.15, roar: 1.4, turbo: 0, pops: 1, whine: 0.3, gain: 0.85, horn: [520, 640], air: false, susp: 'coil' },
+    marten: { wave: 'diesel', cyl: 5, idle: 780, red: 4300, lope: 0.12, clat: 0.9, roar: 1.0, turbo: 0.8, pops: 0, whine: 0.5, gain: 1, horn: [415, 510], air: false, susp: 'coil' },
+    wolf: { wave: 'v8', cyl: 8, idle: 640, red: 5600, lope: 0.5, clat: 0.2, roar: 1.5, turbo: 0, pops: 0.5, whine: 0.4, gain: 1.05, horn: [350, 440], air: false, susp: 'coil' },
+    ox: { wave: 'tractor', cyl: 4, idle: 700, red: 2400, lope: 0.35, clat: 1.6, roar: 0.8, turbo: 0, pops: 0, whine: 0.2, gain: 1, horn: [300], air: false, susp: 'leaf' },
+    bison: { wave: 'diesel', cyl: 6, idle: 600, red: 2500, lope: 0.08, clat: 1.1, roar: 1.1, turbo: 1.2, pops: 0, whine: 0.8, gain: 1.1, horn: [185, 233, 277], air: true, susp: 'leaf' },
+    mammoth: { wave: 'bigdiesel', cyl: 8, idle: 540, red: 2200, lope: 0.22, clat: 1.3, roar: 1.3, turbo: 1.7, pops: 0, whine: 1, gain: 1.2, horn: [156, 196, 233], air: true, susp: 'leaf' },
+  };
+  const WAVES = {
+    diesel: (n) => (n % 2 ? 1 : 0.6) / Math.pow(n, 0.75),
+    bigdiesel: (n) => (n % 2 ? 1 : 0.8) / Math.pow(n, 0.65),
+    petrol: (n) => (n === 2 ? 0.9 : 1) / Math.pow(n, 1.15),
+    v8: (n) => (n % 2 ? 1 : 0.45) / Math.pow(n, 0.95),
+    tractor: (n) => 1 / Math.pow(n, 0.5),
+  };
+
   class Audio {
     constructor() {
       this.ctx = null;
@@ -242,6 +262,20 @@
         shaper.connect(this.engLP);
         this.engLP.connect(this.engG);
         this.engG.connect(master);
+        // uneven firing: an LFO at crank speed that pulses the engine volume
+        this.lope = ctx.createOscillator();
+        this.lope.type = 'sine';
+        this.lopeG = gain(0);
+        this.lope.connect(this.lopeG);
+        this.lopeG.connect(this.engG.gain);
+        // gearbox and transfer-case whine
+        this.whine = ctx.createOscillator();
+        this.whine.type = 'triangle';
+        this.whineG = gain(0);
+        const wbp = filt('bandpass', 900, 3);
+        this.whine.connect(wbp);
+        wbp.connect(this.whineG);
+        this.whineG.connect(master);
         // crank rumble an octave down
         this.sub = ctx.createOscillator();
         this.sub.type = 'triangle';
@@ -338,14 +372,16 @@
           o.connect(this.hornAir);
           hornOsc.push(o);
         }
-        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep, ...hornOsc]) o.start();
+        this.hornOsc = hornOsc;
+        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep, this.lope, this.whine, ...hornOsc]) o.start();
       } catch (e) {
         this.ctx = null;
       }
     }
-    horn(on, air) {
+    horn(on) {
       if (!this.ctx) return;
       const t = this.ctx.currentTime;
+      const air = !!(this.prof && this.prof.air);
       this.hornCar.gain.setTargetAtTime(on && !air ? 0.05 : 0, t, on ? 0.01 : 0.03);
       this.hornAir.gain.setTargetAtTime(on && air ? 0.07 : 0, t, on ? 0.06 : 0.12);
     }
@@ -384,6 +420,23 @@
       this.tone('sawtooth', heavy ? 40 : 55, heavy ? 28 : 38, 0.08, 0.5, 0.7);
       this.burst('bandpass', 250, 1, 0.08, 0.5, 0.72);
       this.startT = t + 0.7;
+    }
+    // switch the synth to a truck's engine voice
+    setProfile(id) {
+      if (!this.ctx || this.profId === id) return;
+      this.profId = id;
+      const P = (this.prof = DR.ENGINE_SOUND[id] || DR.ENGINE_SOUND.marten);
+      const harm = 28,
+        re = new Float32Array(harm),
+        im = new Float32Array(harm);
+      const f = WAVES[P.wave] || WAVES.diesel;
+      for (let n = 1; n < harm; n++) im[n] = f(n);
+      this.pulse.setPeriodicWave(this.ctx.createPeriodicWave(re, im));
+      // horn tones: the first two oscillators are the car horn, the last three the air horn
+      const hz = P.horn;
+      const o = this.hornOsc;
+      if (P.air) for (let i = 0; i < 3; i++) o[2 + i].frequency.value = hz[i % hz.length];
+      else for (let i = 0; i < 2; i++) o[i].frequency.value = hz[i % hz.length];
     }
     setMuted(m) {
       this.muted = m;
@@ -430,11 +483,12 @@
       dt = dt || 1 / 60;
       const t = this.ctx.currentTime;
       const sp = v.spec;
-      // engine size: bigger trucks have more cylinders, lower revs and a deeper voice
+      this.setProfile(sp.id);
+      const P = this.prof;
       const heavy = DR.clamp((sp.mass - 1500) / 9000, 0, 1);
-      const cyl = heavy > 0.3 ? 6 : 4;
-      const idle = 820 - heavy * 220,
-        redline = 3900 - heavy * 1500;
+      const cyl = P.cyl,
+        idle = P.idle,
+        redline = P.red;
       const on = v.rpm > 0.01 && t > (this.startT || 0);
       const r01 = DR.clamp((v.rpm - 0.16) / 0.99, 0, 1.1);
       const rpm = idle + r01 * (redline - idle);
@@ -443,24 +497,41 @@
       this.pulse.frequency.setTargetAtTime(fire, t, 0.03);
       this.sub.frequency.setTargetAtTime(fire / 2, t, 0.03);
       this.clatLFO.frequency.setTargetAtTime(fire, t, 0.03);
-      this.engLP.frequency.setTargetAtTime(220 + r01 * 700 + load * 1300 * (1 - heavy * 0.3), t, 0.05);
-      this.engG.gain.setTargetAtTime(on ? 0.07 + load * 0.09 + r01 * 0.03 : 0, t, 0.06);
-      this.subG.gain.setTargetAtTime(on ? 0.05 + load * 0.05 + heavy * 0.04 : 0, t, 0.06);
-      this.clatG.gain.setTargetAtTime(on ? (0.022 + load * 0.03) * (0.6 + heavy * 0.6) : 0, t, 0.05);
+      const petrol = P.wave === 'petrol' || P.wave === 'v8';
+      this.engLP.frequency.setTargetAtTime((petrol ? 380 : 220) + r01 * (petrol ? 1600 : 700) + load * 1300 * (1 - heavy * 0.3), t, 0.05);
+      const eg = on ? (0.07 + load * 0.09 + r01 * 0.03) * P.gain : 0;
+      this.engG.gain.setTargetAtTime(eg, t, 0.06);
+      // uneven firing at crank speed: the V8 burble, the tractor chug
+      this.lope.frequency.setTargetAtTime(rpm / 60, t, 0.05);
+      this.lopeG.gain.setTargetAtTime(eg * P.lope * (1 - r01 * 0.5), t, 0.06);
+      this.subG.gain.setTargetAtTime(on ? (0.05 + load * 0.05 + heavy * 0.04) * P.gain : 0, t, 0.06);
+      this.clatG.gain.setTargetAtTime(on ? (0.022 + load * 0.03) * 0.75 * P.clat : 0, t, 0.05);
+      // gearbox whine rises with road speed, louder in low range and on the big trucks
+      const ws = Math.abs(v.speedF);
+      this.whine.frequency.setTargetAtTime(120 + ws * (v.gear === 'L' ? 95 : 42), t, 0.05);
+      this.whineG.gain.setTargetAtTime(on ? Math.min(0.03, ws * 0.0025) * P.whine * (v.gear === 'L' ? 1.8 : 1) * (0.4 + load) : 0, t, 0.08);
+      // overrun crackle from the petrol engines when the throttle snaps shut
+      if (P.pops && on && load < 0.05 && r01 > 0.35) {
+        this.popT = (this.popT || 0) + dt;
+        if (this.popT < 1.2 && Math.random() < dt * 18 * P.pops * r01) {
+          this.burst('bandpass', 700 + Math.random() * 900, 1.2, 0.06 * P.pops, 0.05);
+          this.tone('square', 90 + Math.random() * 60, 40, 0.03 * P.pops, 0.05);
+        }
+      } else if (load > 0.2) this.popT = 0;
       // engine brake on the big diesels: a hard staccato bark when the throttle is off at speed
-      const jake = heavy > 0.3 && on && load < 0.05 && r01 > 0.4 && Math.abs(v.speedF) > 3;
+      const jake = P.air && on && load < 0.05 && r01 > 0.4 && Math.abs(v.speedF) > 3;
       if (jake) {
         this.engG.gain.setTargetAtTime(0.16 + r01 * 0.05, t, 0.08);
         this.engLP.frequency.setTargetAtTime(1500, t, 0.08);
       }
       this.roarBP.frequency.setTargetAtTime(110 + r01 * 220, t, 0.06);
-      this.roarG.gain.setTargetAtTime(on ? load * (0.08 + r01 * 0.1) : 0, t, 0.08);
+      this.roarG.gain.setTargetAtTime(on ? load * (0.08 + r01 * 0.1) * P.roar : 0, t, 0.08);
       // turbo spools up with load and revs, and blows off when the throttle snaps shut
       const boostT = on ? load * DR.clamp(r01 * 1.3, 0, 1) : 0;
       this.boost += (boostT - this.boost) * Math.min(1, dt * (boostT > this.boost ? 1.4 : 3));
       this.turbo.frequency.setTargetAtTime(1800 + this.boost * 5200, t, 0.05);
-      this.turboG.gain.setTargetAtTime(this.boost * 0.012 * (0.5 + heavy), t, 0.05);
-      if (this.thrPrev > 0.6 && load < 0.15 && this.boost > 0.45) this.burst('highpass', 2600, 0.8, 0.05 * this.boost, 0.45);
+      this.turboG.gain.setTargetAtTime(this.boost * 0.012 * P.turbo, t, 0.05);
+      if (P.turbo && this.thrPrev > 0.6 && load < 0.15 && this.boost > 0.45) this.burst('highpass', 2600, 0.8, 0.05 * this.boost, 0.45);
       this.thrPrev = load;
       // gear changes: a clunk through the drivetrain, plus a puff of air on the big trucks
       if (v.shifts !== this.lastShift) {
@@ -485,12 +556,26 @@
         this.burst('lowpass', 600, 0.8, 0.05 + k * 0.18, 0.12);
         if (k > 0.3) for (let i = 0; i < 3; i++) this.burst('bandpass', 2500 + Math.random() * 2500, 4, 0.02 * k, 0.03, 0.03 + Math.random() * 0.12);
       } else if (bump > 0.5 && Math.random() < dt * 14 * (bump - 0.5)) this.burst('bandpass', 2200 + Math.random() * 3000, 5, 0.012, 0.025);
+      // rubber bump stops thump, a wheel dropping to full droop clanks
+      if ((v.stopHit || 0) > 0.6) {
+        const k = Math.min(1, v.stopHit / 3);
+        this.tone('sine', 62 - heavy * 18, 30, 0.12 + k * 0.3, 0.22);
+        this.burst('lowpass', 400, 0.8, 0.08 + k * 0.2, 0.15);
+      }
+      v.stopHit = 0;
+      if ((v.topOut || 0) > 1.2) {
+        this.tone('square', 180 + Math.random() * 60, 120, 0.04, 0.08);
+        this.burst('bandpass', 1800, 3, 0.05, 0.06);
+      }
+      v.topOut = 0;
       let art = 0;
       for (let i = 0; i + 1 < v.wheels.length; i += 2) art += Math.abs((v.wheels[i].cv || 0) - (v.wheels[i + 1].cv || 0));
       if (art > 0.6 && Math.abs(v.speedF) < 4 && t - this.lastCreak > 0.9 && Math.random() < dt * 3) {
         this.lastCreak = t;
-        const f = 260 + Math.random() * 180;
-        this.tone('triangle', f, f * 0.8, 0.018, 0.35);
+        // leaf packs squeak, coil trucks creak their bushings
+        const leaf = P.susp === 'leaf';
+        const f = leaf ? 520 + Math.random() * 260 : 260 + Math.random() * 180;
+        this.tone('triangle', f, f * (leaf ? 0.9 : 0.8), leaf ? 0.022 : 0.018, leaf ? 0.25 : 0.35);
       }
       // ground: gravel crunch, mud squelch and sucking pops
       let grav = 0,
