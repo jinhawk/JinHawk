@@ -3,7 +3,7 @@
   'use strict';
   const DR = window.DR;
 
-  const MAT = (DR.MAT = { GRASS: 0, DIRT: 1, MUD: 2, DEEP: 3, ROCK: 4, GRAVEL: 5, MOSS: 6 });
+  const MAT = (DR.MAT = { GRASS: 0, DIRT: 1, MUD: 2, DEEP: 3, ROCK: 4, GRAVEL: 5, MOSS: 6, SNOW: 7 });
   // mu: tyre friction, bear: bearing strength kPa, depth: how far it can be pushed down (m),
   // crr: rolling resistance, wet: base wetness (shine/darkness)
   DR.MATP = [
@@ -14,6 +14,7 @@
     { name: 'Rock', mu: 0.9, bear: 1e9, depth: 0.0, crr: 0.015, wet: 0.0, c1: 0x86837b, c2: 0x6f6c65 },
     { name: 'Gravel', mu: 0.8, bear: 130, depth: 0.04, crr: 0.025, wet: 0.2, c1: 0x7b7463, c2: 0x676150 },
     { name: 'Moss', mu: 0.72, bear: 55, depth: 0.09, crr: 0.04, wet: 0.1, c1: 0x4f522f, c2: 0x5b4c31 },
+    { name: 'Snow', mu: 0.42, bear: 40, depth: 0.2, crr: 0.05, wet: 0.3, c1: 0xe4e6e4, c2: 0xc9cfd2 },
   ];
 
   class Terrain {
@@ -91,7 +92,7 @@
     }
 
     // Push the ground down under a tyre. targetDepth: compaction depth, dig: extra digging (m)
-    deform(x, z, radius, targetDepth, dig, wetAdd, trkAdd) {
+    deform(x, z, radius, targetDepth, dig, wetAdd, trkAdd, fx, fz) {
       const c = this.cell,
         S = this.S,
         N = this.N;
@@ -100,7 +101,9 @@
       const j0 = Math.max(1, Math.floor((z - radius) / c)),
         j1 = Math.min(N - 1, Math.ceil((z + radius) / c));
       const r2 = radius * radius;
-      let changed = false;
+      let changed = false,
+        moved = 0;
+      const rain = DR.weather ? DR.weather.wet : 0;
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
           const dx = i * c - x,
@@ -116,19 +119,53 @@
             this.trk[k] = t;
           }
           if (mp.depth <= 0) continue;
-          const floor = this.H0[k] - mp.depth;
+          const depth = mp.depth * (1 + rain * 0.35);
+          const floor = this.H0[k] - depth;
           let h = this.H[k];
-          const tgt = Math.max(floor, this.H0[k] - Math.min(targetDepth, mp.depth) * w);
+          const tgt = Math.max(floor, this.H0[k] - Math.min(targetDepth, depth) * w);
           if (h > tgt) h += (tgt - h) * 0.35;
           if (dig > 0) h = Math.max(floor, h - dig * w);
           if (this.H[k] - h > 0.002) changed = true;
-          if (h < this.H[k]) this.H[k] = h;
+          if (h < this.H[k]) {
+            if (mp.wet > 0.5) moved += this.H[k] - h;
+            this.H[k] = h;
+          }
           if (wetAdd) {
             const nw = Math.min(255, this.wet[k] + wetAdd * w);
             if ((nw >> 4) !== (this.wet[k] >> 4)) changed = true;
             this.wet[k] = nw;
           }
         }
+      }
+      // displaced mud squeezes up into a berm around the tyre
+      if (moved > 0.0005) {
+        const ro = radius + 0.75,
+          ro2 = ro * ro;
+        const a0 = Math.max(1, Math.floor((x - ro) / c)),
+          a1 = Math.min(N - 1, Math.ceil((x + ro) / c));
+        const b0 = Math.max(1, Math.floor((z - ro) / c)),
+          b1 = Math.min(N - 1, Math.ceil((z + ro) / c));
+        let cells = 0;
+        for (let pass = 0; pass < 2; pass++) {
+          const add = pass ? (moved * 0.4) / Math.max(1, cells) : 0;
+          for (let j = b0; j <= b1; j++)
+            for (let i = a0; i <= a1; i++) {
+              const dx = i * c - x,
+                dz = j * c - z,
+                d2 = dx * dx + dz * dz;
+              if (d2 <= r2 || d2 > ro2) continue;
+              // mud is squeezed out to the sides and flung behind, never piled in front
+              if (fx !== undefined && dx * fx + dz * fz > 0.25 * Math.sqrt(d2)) continue;
+              const k = j * S + i;
+              if (DR.MATP[this.mat[k]].wet < 0.5) continue;
+              if (!pass) cells++;
+              else {
+                const cap = this.H0[k] + 0.12;
+                if (this.H[k] < cap) this.H[k] = Math.min(cap, this.H[k] + add);
+              }
+            }
+        }
+        if (cells) this.markDirty(a0 - 1, b0 - 1, a1 + 1, b1 + 1);
       }
       if (changed) this.markDirty(i0 - 1, j0 - 1, i1 + 1, j1 + 1);
     }
@@ -289,14 +326,36 @@
             a = lin[mi][0],
             b = lin[mi][1];
           const sink = H0[k] - h;
-          let wet = Math.max(mp.wet, WE[k] / 255) + sink * 1.6;
+          let wet = Math.max(mp.wet, WE[k] / 255) + Math.max(0, sink) * 1.6;
           if (h < wy + 0.35) wet = Math.max(wet, 0.75 - (h - wy) * 1.2);
           wet = wet > 1 ? 1 : wet;
           const sp = 0.9 + DR.hash2(i, j) * 0.2;
           const dark = (1 - 0.42 * wet) * (1 - (TR[k] / 255) * 0.3) * sp;
-          C[o] = (a.r + (b.r - a.r) * t) * dark;
-          C[o + 1] = (a.g + (b.g - a.g) * t) * dark;
-          C[o + 2] = (a.b + (b.b - a.b) * t) * dark;
+          let cr = (a.r + (b.r - a.r) * t) * dark,
+            cg = (a.g + (b.g - a.g) * t) * dark,
+            cb = (a.b + (b.b - a.b) * t) * dark;
+          if (mp.wet > 0.5 && sink > 0.12) {
+            // muddy water pooling in deep ruts
+            const pk = DR.smooth(0.12, 0.3, sink) * 0.7;
+            cr += (0.045 - cr) * pk;
+            cg += (0.042 - cg) * pk;
+            cb += (0.034 - cb) * pk;
+            wet = 1;
+          } else if (sink < -0.02) {
+            // fresh berm: lighter, churned mud
+            cr *= 1.12;
+            cg *= 1.1;
+            cb *= 1.06;
+          }
+          if (mi === 7 && sink > 0.04) {
+            // packed snow tracks
+            cr *= 0.82;
+            cg *= 0.84;
+            cb *= 0.88;
+          }
+          C[o] = cr;
+          C[o + 1] = cg;
+          C[o + 2] = cb;
           Wt[v] = wet;
         }
       }
@@ -367,21 +426,23 @@
   // Terrain material: vertex colours + tiled detail texture + wetness-driven shine
   DR.makeTerrainMaterial = function (detailTex) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+    m.userData.uRain = { value: 0 };
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uDetail = { value: detailTex };
+      sh.uniforms.uRain = m.userData.uRain;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float wet;\nvarying float vWet;\nvarying vec2 vXZ;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet; vXZ = position.xz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nvarying float vWet;\nvarying vec2 vXZ;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uRain;\nvarying float vWet;\nvarying vec2 vXZ;')
         .replace(
           '#include <map_fragment>',
           'vec3 dA = texture2D(uDetail, vXZ*0.37).rgb; vec3 dB = texture2D(uDetail, vXZ*0.047+0.31).rgb;\n' +
-            'diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g);'
+            'diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain);'
         )
         .replace(
           '#include <roughnessmap_fragment>',
-          'float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, vWet));'
+          'float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, max(vWet, uRain*0.62)));'
         );
     };
     return m;
