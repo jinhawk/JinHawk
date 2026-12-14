@@ -7,13 +7,13 @@
   // mu: tyre friction, bear: bearing strength kPa, depth: how far it can be pushed down (m),
   // crr: rolling resistance, wet: base wetness (shine/darkness)
   DR.MATP = [
-    { name: 'Grass', mu: 0.78, bear: 70, depth: 0.07, crr: 0.035, wet: 0.0, c1: 0x6f6a3b, c2: 0x5d5334 },
-    { name: 'Dirt road', mu: 0.86, bear: 90, depth: 0.12, crr: 0.02, wet: 0.12, c1: 0x7e6d56, c2: 0x6b5b46 },
-    { name: 'Mud', mu: 0.56, bear: 30, depth: 0.32, crr: 0.06, wet: 0.62, c1: 0x4d4030, c2: 0x433628 },
-    { name: 'Deep mud', mu: 0.46, bear: 17, depth: 0.5, crr: 0.09, wet: 0.92, c1: 0x3b3024, c2: 0x32291e },
-    { name: 'Rock', mu: 0.9, bear: 1e9, depth: 0.0, crr: 0.015, wet: 0.0, c1: 0x86837b, c2: 0x6f6c65 },
-    { name: 'Gravel', mu: 0.8, bear: 130, depth: 0.04, crr: 0.025, wet: 0.2, c1: 0x7b7463, c2: 0x676150 },
-    { name: 'Moss', mu: 0.72, bear: 55, depth: 0.09, crr: 0.04, wet: 0.1, c1: 0x4f522f, c2: 0x5b4c31 },
+    { name: 'Grass', mu: 0.78, bear: 70, depth: 0.07, crr: 0.035, wet: 0.0, c1: 0x5b6236, c2: 0x4d522e },
+    { name: 'Dirt road', mu: 0.86, bear: 90, depth: 0.12, crr: 0.02, wet: 0.12, c1: 0x76664f, c2: 0x645541 },
+    { name: 'Mud', mu: 0.56, bear: 30, depth: 0.32, crr: 0.06, wet: 0.62, c1: 0x463a2b, c2: 0x3c3125 },
+    { name: 'Deep mud', mu: 0.46, bear: 17, depth: 0.5, crr: 0.09, wet: 0.92, c1: 0x342a1f, c2: 0x2c241a },
+    { name: 'Rock', mu: 0.9, bear: 1e9, depth: 0.0, crr: 0.015, wet: 0.0, c1: 0x7a7872, c2: 0x63625d },
+    { name: 'Gravel', mu: 0.8, bear: 130, depth: 0.04, crr: 0.025, wet: 0.2, c1: 0x767060, c2: 0x615b4d },
+    { name: 'Moss', mu: 0.72, bear: 55, depth: 0.09, crr: 0.04, wet: 0.1, c1: 0x46532d, c2: 0x544f2e },
     { name: 'Snow', mu: 0.42, bear: 40, depth: 0.2, crr: 0.05, wet: 0.3, c1: 0xe4e6e4, c2: 0xc9cfd2 },
   ];
 
@@ -492,7 +492,7 @@ diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain)
   // trails keep a grass strip down the middle
   c *= 1.0 - tLane * 0.3 * (1.0 - tMud * 0.5);
   c *= 1.0 + tCrown * 0.12 * (1.0 - tTrail) * (1.0 - tMud);
-  vec3 grass = vec3(0.105, 0.098, 0.035) * (0.7 + 0.6 * dA.r);
+  vec3 grass = vec3(0.085, 0.1, 0.035) * (0.7 + 0.6 * dA.r);
   c = mix(c, grass, tTrail * tCrown * smoothstep(0.25, 0.55, dB.b + dA.r * 0.4) * 0.85);
   c = mix(c, grass * 1.1, tEdge * smoothstep(0.45, 0.7, dB.r + dA.b * 0.3) * 0.55 * (1.0 - tMud));
   // mud: dark wet slop in the hollows, lighter drying crust on the lumps

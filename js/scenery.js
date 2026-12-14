@@ -4,11 +4,12 @@
   const DR = window.DR;
   const M = DR.MAT;
 
+  // late-summer boreal overcast: cool grey-blue sky, pale haze, a low sun behind cloud
   const SKY = {
-    top: 0x7f93a3,
-    horizon: 0xc9c6b6,
-    ground: 0x6e6550,
-    sun: 0xffd9a8,
+    top: 0x6c7e8c,
+    horizon: 0xb4b8b0,
+    ground: 0x58533f,
+    sun: 0xffe0b0,
   };
 
   function treeTemplates() {
@@ -23,7 +24,7 @@
       const cones = [[2.5, 4.4, 3.2], [2.0, 3.9, 5.3], [1.5, 3.4, 7.2], [0.95, 3.0, 9.0]];
       for (const [r, h, y] of cones) {
         const c = new THREE.ConeGeometry(r, h, 8, 1, true);
-        parts.push({ geo: c, m: mat4(0, y, 0), color: DR.col(0x2b3a25), shade: (ly) => 0.55 + 0.45 * DR.clamp(ly / h + 0.5, 0, 1) });
+        parts.push({ geo: c, m: mat4(0, y, 0), color: DR.col(0x223020), shade: (ly) => 0.55 + 0.45 * DR.clamp(ly / h + 0.5, 0, 1) });
       }
       g.push(DR.merge(parts));
     }
@@ -31,11 +32,11 @@
     {
       const parts = [{ geo: new THREE.CylinderGeometry(0.1, 0.24, 9.4, 5, 1, true), m: mat4(0, 4.7, 0), color: DR.col(0x7a5035) }];
       const blobs = [[0, 9.3, 0, 2.3, 1.3, 2.3], [0.9, 8.5, 0.5, 1.6, 1.0, 1.6], [-0.8, 9.9, -0.4, 1.4, 0.9, 1.4], [0.2, 10.4, 0.6, 1.2, 0.8, 1.2]];
-      blobs.forEach((b, i) => parts.push({ geo: DR.icoGeo(10 + i), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(0x354626), shade: ys(0.55, 1.05) }));
+      blobs.forEach((b, i) => parts.push({ geo: DR.icoGeo(10 + i), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(0x2c4022), shade: ys(0.55, 1.05) }));
       g.push(DR.merge(parts));
     }
     // birch (yellow) and birch (late green)
-    for (const leaf of [0xae8f3c, 0x7f8740]) {
+    for (const leaf of [0x8a8c40, 0x5c6f34]) {
       const trunk = new THREE.CylinderGeometry(0.07, 0.16, 7.6, 5, 4, true);
       const parts = [{ geo: trunk, m: mat4(0, 3.8, 0), color: DR.col(0xd9d5c9), shade: (ly, i) => (DR.hash2(i, 7) < 0.3 ? 0.35 : 1) }];
       const blobs = [[0, 6.9, 0, 1.9, 2.3, 1.9], [0.7, 5.6, 0.4, 1.4, 1.5, 1.4], [-0.6, 7.8, -0.3, 1.2, 1.4, 1.2], [-0.4, 5.3, -0.6, 1.1, 1.1, 1.1]];
@@ -212,19 +213,34 @@
         ground: { value: DR.col(SKY.ground) },
         sunDir: { value: sunDir },
         sunCol: { value: DR.col(SKY.sun) },
+        uTime: { value: 0 },
+        uCloud: { value: 0.5 },
       };
+      this.skyU = U;
       const mat = new THREE.ShaderMaterial({
         uniforms: U,
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
         vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
-        fragmentShader: `uniform vec3 top, horizon, ground, sunDir, sunCol; varying vec3 vDir;
+        fragmentShader: `uniform vec3 top, horizon, ground, sunDir, sunCol; uniform float uTime, uCloud; varying vec3 vDir;
+          float sh(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+          float sn(vec2 x){ vec2 i = floor(x), f = fract(x); vec2 u = f*f*(3.0-2.0*f);
+            return mix(mix(sh(i), sh(i+vec2(1,0)), u.x), mix(sh(i+vec2(0,1)), sh(i+vec2(1,1)), u.x), u.y); }
+          float fbm(vec2 p){ float a = 0.5, t = 0.0; for (int i = 0; i < 5; i++){ t += a * sn(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; } return t; }
           void main(){ vec3 d = normalize(vDir); float h = d.y;
             vec3 c = mix(horizon, top, pow(smoothstep(0.0, 0.65, h), 0.75));
             c = mix(c, ground, smoothstep(0.0, -0.2, h));
             float s = max(dot(d, sunDir), 0.0);
-            c += sunCol * (pow(s, 6.0)*0.28 + pow(s, 300.0)*1.6);
+            // a layer of broken cloud drifting overhead, thicker in rain
+            vec2 cp = d.xz / max(0.06, h + 0.12) * 1.3 + vec2(uTime * 0.006, uTime * 0.002);
+            float n = fbm(cp) * 0.75 + fbm(cp * 2.7 + 4.1) * 0.25;
+            float cov = smoothstep(1.05 - uCloud, 1.35 - uCloud * 0.6, n) * smoothstep(0.0, 0.18, h);
+            vec3 cloudCol = mix(horizon * 0.92, vec3(0.92, 0.9, 0.86), 0.35 + 0.4 * smoothstep(0.4, 0.9, n));
+            cloudCol += sunCol * pow(s, 8.0) * 0.35;
+            cloudCol *= 1.0 - 0.35 * smoothstep(0.55, 0.95, n) * uCloud;
+            c = mix(c, cloudCol, cov * 0.92);
+            c += sunCol * (pow(s, 6.0)*0.22 + pow(s, 300.0)*1.6) * (1.0 - cov * 0.85);
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -246,9 +262,9 @@
       } catch (e) {
         console.warn('env map failed', e);
       }
-      const hemi = new THREE.HemisphereLight(DR.col(0xbdc8cf), DR.col(0x5a4a35), 0.55);
+      const hemi = (this.hemi = new THREE.HemisphereLight(DR.col(0xb6c3c9), DR.col(0x4a4130), 0.72));
       scene.add(hemi);
-      const sun = (this.sun = new THREE.DirectionalLight(DR.col(0xffe4bd), 2.4));
+      const sun = (this.sun = new THREE.DirectionalLight(DR.col(0xffe6c4), 2.1));
       sun.castShadow = this.q.shadows;
       sun.shadow.mapSize.set(this.q.shadowSize, this.q.shadowSize);
       const sc = sun.shadow.camera;
@@ -309,9 +325,9 @@
       const pos = [],
         col = [];
       const n = this.q.grassDensity;
-      const base = DR.col(0x5e5a34),
-        tipA = DR.col(0xcdb873),
-        tipB = DR.col(0xa3a05a);
+      const base = DR.col(0x4e5530),
+        tipA = DR.col(0xa3a35a),
+        tipB = DR.col(0x7f8a46);
       for (let i = 0; i < n; i++) {
         const x = (cx + r()) * 32,
           z = (cz + r()) * 32;
@@ -371,7 +387,8 @@
           if (p.k === 'box') {
             geo = new THREE.BoxGeometry(p.sx, p.sy, p.sz);
             y = l.y + p.y + p.sy / 2;
-            q.identity();
+            if (p.rx || p.rz || p.ry) q.setFromEuler(new THREE.Euler(p.rx || 0, p.ry || 0, p.rz || 0));
+            else q.identity();
           } else {
             geo = new THREE.CylinderGeometry(p.r, p.r, p.h, 10);
             if (p.axis === 'y') {
@@ -398,15 +415,7 @@
         m.rotation.y = ry;
         scene.add(m);
       };
-      const L = W.loc;
-      sign('GARAGE', L.garage.x, L.garage.y + 4.95, L.garage.z + 9.3, Math.PI, 5);
-      sign('SAWMILL', L.sawmill.x - 7, L.sawmill.y + 4.2, L.sawmill.z - 5.45, 0, 6);
-      sign('FUEL DEPOT', L.fuel.x + 10.5, L.fuel.y + 2.0, L.fuel.z + 6.45, 0, 3);
-      sign('LOG YARD', L.logyard.x + 14, L.logyard.y + 2.0, L.logyard.z + 0.65, 0, 3);
-      sign('QUARRY', L.quarry.x - 9, L.quarry.y + 2.0, L.quarry.z + 9.35, Math.PI, 3.2);
-      sign('BIRCH FARM', L.farm.x - 13, L.farm.y + 4.3, L.farm.z + 8.85, Math.PI, 4.6);
-      sign('LUMBER CAMP', L.lumber.x - 6, L.lumber.y + 2.2, L.lumber.z + 11.7, Math.PI, 3.8);
-      sign('RELAY', L.relay.x + 5, L.relay.y + 2.0, L.relay.z - 4.15, 0, 3);
+      for (const sg of W.signs) sign(sg.text, sg.x, sg.y, sg.z, sg.ry, sg.w);
       // zone beacons
       const beam = beamTexture();
       for (const l of W.locations) {
@@ -438,7 +447,7 @@
         const row = i < 6 ? 0 : i < 11 ? 1 : i < 14 ? 2 : 3;
         const idx = row === 0 ? i : row === 1 ? i - 6 : row === 2 ? i - 11 : i - 14;
         const m = new THREE.Mesh(lg, bark);
-        m.position.set(L.sawmill.x + 9, L.sawmill.y + 0.3 + row * 0.5, L.sawmill.z + 4 + idx * 0.6 + row * 0.3);
+        m.position.set(W.pile.x, W.pile.y + row * 0.5, W.pile.z - 3 + idx * 0.6 + row * 0.3);
         m.castShadow = true;
         m.visible = false;
         scene.add(m);
@@ -538,7 +547,7 @@
       this.scene.add(m);
       // colours to blend between for clear and rainy skies
       this.skyClear = { top: DR.col(SKY.top), horizon: DR.col(SKY.horizon), sun: DR.col(SKY.sun) };
-      this.skyRain = { top: DR.col(0x5d666c), horizon: DR.col(0x8c8f8a), sun: DR.col(0x6b6a64) };
+      this.skyRain = { top: DR.col(0x545d63), horizon: DR.col(0x868a86), sun: DR.col(0x5f5e58) };
     }
     setFogDensity(d) {
       this.fogBase = d;
@@ -561,7 +570,7 @@
       nt.repeat.set(70, 70);
       this.waterTex = nt;
       const mat = new THREE.MeshStandardMaterial({
-        color: DR.col(0x4f5a4f),
+        color: DR.col(0x3e4943),
         roughness: 0.06,
         metalness: 0.05,
         transparent: true,
@@ -727,10 +736,12 @@
       U.top.value.copy(a.top).lerp(b.top, rain);
       U.horizon.value.copy(a.horizon).lerp(b.horizon, rain);
       U.sunCol.value.copy(a.sun).lerp(b.sun, rain);
+      U.uTime.value = this.time;
+      U.uCloud.value = 0.5 + rain * 0.42;
       this.scene.fog.color.copy(U.horizon.value);
       this.scene.background.copy(U.horizon.value);
       this.scene.fog.density = this.fogBase * (1 + rain * 0.7);
-      this.sun.intensity = 2.4 - rain * 1.55;
+      this.sun.intensity = 2.1 - rain * 1.35;
       this.terrainMat.userData.uRain.value = this.wet;
       this.rainU.uAmt.value = DR.smooth(0.05, 0.6, rain);
       this.rainU.uTime.value = this.time;

@@ -6,61 +6,80 @@
   const SIZE = 768,
     CELL = 0.5,
     WATER = 20;
+  DR.WORLD_SEED = 2491;
 
-  // Switchback road up Granite Ridge, laid out in (u: uphill, w: across) metres from the quarry
-  const QUARRY = [560, 250],
-    UP = [0.724, -0.69],
-    ACROSS = [0.69, 0.724];
-  const uw = (u, w) => [QUARRY[0] + u * 0.94 * UP[0] + w * ACROSS[0], QUARRY[1] + u * 0.94 * UP[1] + w * ACROSS[1]];
-  const SWITCHBACK = [[10, 8], [24, 30], [31, 47], [44, 55], [56, 46], [70, -34], [79, -50], [92, -55], [104, -44], [116, 32], [124, 48], [137, 52], [148, 40], [154, 14], [156, 2]].map(([u, w]) => uw(u, w));
-  const RELAY = uw(160, 0);
+  // Switchback road from North camp up to the radio mast, laid out in (u: uphill, w: across) metres
+  const CAMP = [620, 260],
+    UP = [-0.61, -0.79],
+    ACROSS = [0.79, -0.61];
+  const uw = (u, w) => [CAMP[0] + u * 0.94 * UP[0] + w * ACROSS[0], CAMP[1] + u * 0.94 * UP[1] + w * ACROSS[1]];
+  const SWITCHBACK = [
+    [10, 8], [24, 30], [31, 47], [44, 55], [56, 46],
+    [70, -34], [79, -50], [92, -55], [104, -44],
+    [116, 32], [124, 48], [137, 52], [148, 40],
+    [160, -30], [168, -46], [181, -50], [192, -40],
+    [202, -12], [206, 2],
+  ].map(([u, w]) => uw(u, w));
+  const MAST = uw(210, 0);
 
+  // The Kova valley: a river comes down from the northern range and swings east, splitting the
+  // map. Logging is up north; the depot, mill, village and stone pit are on the south side, so
+  // every haul has to ford the river somewhere.
   const PLAN = {
-    river: [[255, -20], [248, 40], [262, 95], [250, 150], [232, 210], [248, 268], [280, 322], [290, 378], [298, 440], [300, 520], [322, 590], [312, 660], [298, 720], [302, 800]],
+    river: [[118, -20], [126, 40], [112, 105], [124, 170], [150, 228], [196, 276], [250, 318], [318, 342], [386, 366], [446, 404], [508, 438], [566, 452], [626, 458], [690, 474], [742, 470], [790, 478]],
+    // lakes carved below the water line: x, z, radius x, radius z, depth
+    lakes: [[560, 668, 55, 30, 3.2]],
     // produces: cargo kind loaded here. service: repair/refuel available.
     locations: [
-      { id: 'garage', name: 'Garage', x: 78, z: 440, pad: 18, r: 11, icon: 'G', produces: 'crates', service: 'full' },
-      { id: 'fuel', name: 'Fuel depot', x: 395, z: 285, pad: 15, r: 9, icon: 'F', produces: 'barrels', service: 'full' },
-      { id: 'logyard', name: 'Log yard', x: 425, z: 85, pad: 18, r: 10, icon: 'L', produces: 'logs' },
-      { id: 'sawmill', name: 'Sawmill', x: 105, z: 115, pad: 18, r: 10, icon: 'S', produces: 'planks' },
-      { id: 'quarry', name: 'Quarry', x: QUARRY[0], z: QUARRY[1], pad: 20, r: 11, icon: 'Q', produces: 'stone', service: 'fuel' },
-      { id: 'farm', name: 'Birch farm', x: 150, z: 655, pad: 20, r: 11, icon: 'H', produces: 'crates' },
-      { id: 'lumber', name: 'Lumber camp', x: 590, z: 690, pad: 20, r: 11, icon: 'C', produces: 'logs', service: 'fuel' },
-      { id: 'relay', name: 'Summit relay', x: RELAY[0], z: RELAY[1], pad: 13, r: 8, icon: 'R', scout: true, reveal: 300, centerPad: true },
-      { id: 'towerS', name: 'South watchtower', x: 232, z: 472, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 15, sigma: 30, reveal: 190 },
-      { id: 'towerW', name: 'West watchtower', x: 175, z: 262, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 12, sigma: 28, reveal: 190 },
-      { id: 'towerM', name: 'Marsh watchtower', x: 470, z: 590, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 11, sigma: 26, reveal: 200 },
+      { id: 'garage', name: 'Pine Creek depot', x: 360, z: 650, pad: 20, r: 11, icon: 'D', produces: 'crates', service: 'full', parkYaw: 2.0 },
+      { id: 'fuel', name: 'Ford fuel stop', x: 520, z: 560, pad: 16, r: 9, icon: 'F', produces: 'barrels', service: 'full' },
+      { id: 'logyard', name: 'Upper cut', x: 330, z: 200, pad: 18, r: 10, icon: 'L', produces: 'logs' },
+      { id: 'sawmill', name: 'River mill', x: 680, z: 600, pad: 20, r: 11, icon: 'M', produces: 'planks' },
+      { id: 'quarry', name: 'Stone pit', x: 90, z: 330, pad: 20, r: 11, icon: 'Q', produces: 'stone', service: 'fuel' },
+      { id: 'farm', name: 'Old village', x: 150, z: 560, pad: 22, r: 11, icon: 'V', produces: 'crates' },
+      { id: 'lumber', name: 'North camp', x: CAMP[0], z: CAMP[1], pad: 20, r: 11, icon: 'C', produces: 'logs', service: 'fuel' },
+      { id: 'relay', name: 'Radio mast', x: MAST[0], z: MAST[1], pad: 13, r: 8, icon: 'R', scout: true, reveal: 320, centerPad: true },
+      { id: 'towerS', name: 'Hill lookout', x: 260, z: 520, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 14, sigma: 28, reveal: 200 },
+      { id: 'towerW', name: 'West lookout', x: 58, z: 150, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 12, sigma: 26, reveal: 210 },
+      { id: 'towerM', name: 'Ridge lookout', x: 470, z: 315, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 13, sigma: 28, reveal: 210 },
     ],
-    // type 1 logging road, 2 rough trail, 3 mountain road
+    // type 1 logging road, 2 rough trail, 3 mountain road; ford: depth of the river crossing
     roads: [
-      { id: 'R1', type: 1, pts: [[78, 440], [120, 420], [170, 395], [230, 385], [288, 375], [340, 352], [372, 318], [395, 285]] },
-      { id: 'R2', type: 1, pts: [[395, 285], [420, 240], [440, 190], [440, 140], [425, 85]] },
-      { id: 'R3', type: 1, pts: [[425, 85], [385, 100], [335, 122], [290, 140], [250, 148], [205, 140], [160, 128], [105, 115]] },
-      { id: 'R4', type: 1, pts: [[105, 115], [85, 165], [62, 225], [68, 295], [58, 360], [66, 410], [78, 440]] },
-      { id: 'R5', type: 2, pts: [[170, 395], [190, 425], [208, 452], [232, 472]] },
-      { id: 'R6', type: 2, pts: [[62, 225], [100, 238], [140, 252], [175, 262]] },
-      { id: 'R7', type: 3, pts: [[440, 190], [478, 204], [520, 228], QUARRY].concat(SWITCHBACK, [RELAY]) },
-      { id: 'R8', type: 1, pts: [[78, 440], [60, 447], [50, 472], [57, 510], [80, 552], [110, 602], [150, 655]] },
-      { id: 'R9', type: 1, pts: [[150, 655], [205, 676], [258, 688], [305, 691], [352, 700], [420, 704], [500, 698], [590, 690]] },
-      { id: 'R10', type: 1, pts: [[590, 690], [604, 630], [588, 568], [548, 505], [506, 440], [468, 372], [438, 300], [420, 240]] },
-      { id: 'R11', type: 2, pts: [[420, 704], [432, 668], [448, 632], [470, 590]] },
-      { id: 'R12', type: 2, pts: [[150, 655], [172, 600], [186, 540], [192, 480], [190, 425]] },
+      { id: 'R1', type: 1, pts: [[360, 650], [400, 632], [442, 612], [482, 584], [520, 560]] },
+      { id: 'R2', type: 1, pts: [[520, 560], [568, 556], [620, 568], [680, 600]] },
+      { id: 'R3', type: 1, pts: [[360, 650], [312, 662], [262, 642], [212, 602], [150, 560]] },
+      { id: 'R4', type: 1, pts: [[150, 560], [124, 502], [104, 444], [96, 386], [90, 330]] },
+      { id: 'R5', type: 1, ford: 0.65, pts: [[90, 330], [140, 312], [182, 286], [216, 262], [260, 236], [300, 216], [330, 200]] },
+      { id: 'R6', type: 1, ford: 0.8, pts: [[520, 560], [516, 512], [522, 474], [532, 440], [560, 400], [588, 338], [620, 260]] },
+      { id: 'R7', type: 1, pts: [[330, 200], [398, 230], [458, 262], [520, 284], [580, 280], [620, 260]] },
+      { id: 'R8', type: 3, pts: [CAMP].concat(SWITCHBACK, [MAST]) },
+      { id: 'R9', type: 2, pts: [[312, 662], [284, 604], [266, 560], [260, 520]] },
+      { id: 'R10', type: 2, pts: [[398, 230], [412, 268], [440, 300], [470, 315]] },
+      { id: 'R11', type: 2, pts: [[90, 330], [72, 270], [56, 210], [58, 150]] },
+      { id: 'R12', type: 2, pts: [[680, 600], [668, 660], [634, 712], [570, 724], [500, 720], [436, 696], [360, 650]] },
+      { id: 'R13', type: 2, ford: 1.0, pts: [[680, 600], [692, 540], [688, 482], [672, 412], [652, 334], [620, 260]] },
     ],
-    bogs: [[140, 330, 13], [330, 230, 12], [200, 200, 10], [362, 420, 12], [120, 205, 9], [300, 60, 11], [430, 645, 12], [520, 642, 10], [250, 612, 9], [392, 738, 10], [560, 600, 8]],
+    // deep bogs: some sit right across the roads
+    bogs: [
+      [519, 500, 11], [240, 248, 10], [488, 274, 11], [651, 686, 12], [535, 722, 11], [468, 708, 10], [236, 622, 9], [668, 440, 10],
+      [200, 420, 14], [420, 470, 15], [600, 380, 12], [300, 300, 12], [150, 460, 10], [720, 690, 12], [60, 520, 11],
+    ],
     // natural ponds: x, z, radius, depth
-    ponds: [[455, 657, 10, 1.1], [502, 668, 8, 0.9], [410, 622, 7, 0.8], [205, 615, 11, 1.3], [640, 300, 13, 1.8], [120, 712, 8, 0.9]],
-    // ploughed fields near the farm: x0, z0, x1, z1
-    fields: [[88, 682, 132, 742], [168, 700, 236, 748], [52, 598, 98, 648]],
+    ponds: [[330, 570, 9, 1.0], [230, 470, 8, 0.9], [705, 382, 11, 1.4], [400, 300, 10, 1.2], [160, 420, 9, 1.0], [250, 140, 12, 1.5]],
+    // ploughed fields by the village: x0, z0, x1, z1
+    fields: [[60, 578, 112, 628], [176, 514, 226, 552], [78, 640, 124, 690]],
     mountains: [
-      { x: 735, z: 100, a: 62, s: 90 },
-      { x: 722, z: 335, a: 82, s: 80 },
-      { x: 668, z: 478, a: 58, s: 60 },
-      { x: 600, z: 30, a: 42, s: 70 },
-      { x: 760, z: 610, a: 45, s: 70 },
+      { x: 470, z: 55, a: 85, s: 70 },
+      { x: 300, z: 60, a: 55, s: 65 },
+      { x: 690, z: 110, a: 75, s: 85 },
+      { x: 175, z: 70, a: 40, s: 55 },
+      { x: 18, z: 372, a: 26, s: 60 },
+      { x: 750, z: 730, a: 42, s: 60 },
+      { x: 40, z: 720, a: 30, s: 60 },
     ],
     abandoned: [
-      { id: 'ox', x: 441, z: 641, yaw: 2.4 },
-      { id: 'ferret', at: 'relay', dx: -7, dz: 7, yaw: -0.8 },
+      { id: 'beaver', x: 480, z: 690, yaw: 2.2 },
+      { id: 'otter', at: 'relay', dx: -8, dz: 7, yaw: -0.8 },
     ],
   };
 
@@ -130,6 +149,16 @@
     }
     riverW(x, z) {
       return this.coarse(this.rw, this.RG, 4, x, z);
+    }
+    // signed distance (m) to the nearest lake shore: negative inside
+    lakeDist(x, z) {
+      let best = { d: 1e9, depth: 0 };
+      for (const [cx, cz, rx, rz, depth] of PLAN.lakes) {
+        const e = Math.hypot((x - cx) / rx, (z - cz) / rz) * (1 + 0.07 * this.noise2(x / 23 + cx, z / 23));
+        const d = (e - 1) * Math.min(rx, rz);
+        if (d < best.d) best = { d, depth };
+      }
+      return best;
     }
     roadDist(x, z) {
       return this.coarse(this.roadD, this.DG, 1, x, z);
@@ -223,7 +252,7 @@
       const tintC = new Float32Array(G * G);
       const mountC = (this.mountC = new Float32Array(G * G));
       // distance to the mountain road's control line keeps crags off the switchbacks
-      const r7 = PLAN.roads.find((r) => r.id === 'R7').pts;
+      const r7 = PLAN.roads.find((r) => r.type === 3).pts;
       const segD = (x, z) => {
         let best = 1e9;
         for (let s = 0; s < r7.length - 1; s++) {
@@ -257,11 +286,19 @@
       };
       // the switchback face is an even incline so the road can zigzag up it
       const tmp = [0, 0];
-      raw(QUARRY[0], QUARRY[1], tmp);
+      raw(CAMP[0], CAMP[1], tmp);
       const tq = tmp[0] + tmp[1];
-      const tr = tq + 46;
-      const uR = (RELAY[0] - QUARRY[0]) * UP[0] + (RELAY[1] - QUARRY[1]) * UP[1];
-      const sw = [QUARRY].concat(SWITCHBACK, [RELAY]);
+      raw(MAST[0], MAST[1], tmp);
+      const tr = DR.clamp(tmp[0] + tmp[1], tq + 40, tq + 70);
+      const uR = (MAST[0] - CAMP[0]) * UP[0] + (MAST[1] - CAMP[1]) * UP[1];
+      const sw = [CAMP].concat(SWITCHBACK, [MAST]);
+      let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+      for (const [px, pz] of sw) {
+        bx0 = Math.min(bx0, px - 70);
+        bx1 = Math.max(bx1, px + 70);
+        bz0 = Math.min(bz0, pz - 70);
+        bz1 = Math.max(bz1, pz + 70);
+      }
       const swD = (x, z) => {
         let best = 1e9;
         for (let s = 0; s < sw.length - 1; s++) {
@@ -282,10 +319,10 @@
             k = j * G + i;
           raw(x, z, tmp);
           let tot = tmp[0] + tmp[1];
-          if (Math.abs(x - 620) < 130 && Math.abs(z - 200) < 130) {
+          if (x > bx0 && x < bx1 && z > bz0 && z < bz1) {
             const wc = 1 - DR.smooth(20, 62, swD(x, z));
             if (wc > 0) {
-              const u = DR.clamp(((x - QUARRY[0]) * UP[0] + (z - QUARRY[1]) * UP[1]) / uR, 0, 1);
+              const u = DR.clamp(((x - CAMP[0]) * UP[0] + (z - CAMP[1]) * UP[1]) / uR, 0, 1);
               tot = DR.lerp(tot, DR.lerp(tq, tr, u), wc);
             }
           }
@@ -304,7 +341,7 @@
             k = j * S + i;
           const dR = this.riverDist(x, z),
             w = this.riverW(x, z);
-          const amp = DR.smooth(10, 85, dR);
+          const amp = DR.smooth(10, 115, dR);
           let h = WATER + 2.4 + (this.coarse(hillsC, G, 2, x, z) + this.coarse(mountC, G, 2, x, z)) * amp;
           h += n(x / 9.3, z / 9.3) * 0.32 * (0.4 + 0.6 * amp) + n2(x / 3.3, z / 3.3) * 0.07;
           const edge = Math.min(x, z, SIZE - x, SIZE - z);
@@ -321,6 +358,10 @@
             const t = DR.smooth(0, 1, (dR - w) / 18);
             h = DR.lerp(WATER - 0.25, h, t);
           }
+          // lakes: a bowl below the water line with a shelving shore
+          const ld = this.lakeDist(x, z);
+          if (ld.d < 0) h = WATER - 0.35 - ld.depth * Math.pow(DR.clamp(-ld.d / 14, 0, 1), 0.7);
+          else if (ld.d < 24) h = DR.lerp(WATER - 0.3, h, DR.smooth(0, 24, ld.d));
           H[k] = h;
           T.tint[k] = this.coarse(tintC, G, 2, x, z) * 255;
         }
@@ -379,11 +420,15 @@
           const rk = this.coarse(this.rockC, this.CG, 2, x, z);
           const mh = this.mountH(x, z);
           let m;
-          if (dR < w * 0.8) m = M.MUD;
+          const ld = this.lakeDist(x, z).d;
+          if (ld < 0) m = M.MUD;
+          else if (ld < 3) m = M.GRAVEL;
+          else if (ld < 10 && n(x / 6, z / 6) > -0.1) m = M.MUD;
+          else if (dR < w * 0.8) m = M.MUD;
           else if (dR < w + 2.5) m = M.GRAVEL;
           else if (dR < w + 9 && n(x / 7, z / 7) > -0.25) m = M.MUD;
           else if (mh > 56 + n(x / 13, z / 13) * 6 && slope < 1.1) m = M.SNOW;
-          else if (slope > 0.95 || rk > 0.73 || (mh > 28 && (slope > 0.55 || n(x / 9, z / 9) > 0.35))) m = M.ROCK;
+          else if (slope > 0.95 || rk > 0.8 || (mh > 28 && (slope > 0.55 || n(x / 9, z / 9) > 0.35))) m = M.ROCK;
           else if (mh > 22 && n(x / 6 + 40, z / 6) > 0.1) m = M.GRAVEL;
           else m = this.coarse(this.forestC, this.CG, 2, x, z) > 0.55 ? M.MOSS : M.GRASS;
           T.mat[k] = m;
@@ -430,11 +475,12 @@
         const pts = DR.samplePath(road.pts, 0.5);
         const main = road.type === 1,
           mtn = road.type === 3;
-        const hw = main ? 2.3 : mtn ? 2.2 : 1.5,
-          R = main ? 6.5 : mtn ? 6.0 : 4.0,
-          win = main ? 40 : mtn ? 14 : 8,
-          grade = (main ? 0.15 : mtn ? 0.19 : 0.32) * 0.5,
-          cut = main ? 4.5 : mtn ? 8 : 1.5;
+        // narrower and steeper than a forestry road should be, and they follow the land more
+        const hw = main ? 2.05 : mtn ? 1.95 : 1.3,
+          R = main ? 6.0 : mtn ? 5.6 : 3.8,
+          win = main ? 30 : mtn ? 14 : 8,
+          grade = main ? 0.2 : mtn ? 0.24 : 0.36,
+          cut = main ? 5 : mtn ? 8 : 2.2;
         const raw = pts.map((p) => T.height(p.x, p.z));
         const pre = new Float64Array(raw.length + 1);
         for (let i = 0; i < raw.length; i++) pre[i + 1] = pre[i] + raw[i];
@@ -467,20 +513,42 @@
             hs[i] = DR.lerp(hs[i], target, 1 - DR.smooth(0, span, d));
           }
         }
-        // limit the grade (per 0.5 m sample) with a forward and a backward pass
-        for (let pass = 0; pass < 2; pass++) {
-          for (let i = 1; i < hs.length; i++) hs[i] = DR.clamp(hs[i], hs[i - 1] - grade, hs[i - 1] + grade);
-          for (let i = hs.length - 2; i >= 0; i--) hs[i] = DR.clamp(hs[i], hs[i + 1] - grade, hs[i + 1] + grade);
+        // solve the profile together: stay within the cut and fill allowed against the ground
+        // (more room near the yards and junctions the road has to meet), hold the ends, and never
+        // exceed the grade. Where the land is steeper the road gets a cutting or an embankment.
+        const lo = new Float64Array(pts.length),
+          hi = new Float64Array(pts.length);
+        for (let i = 0; i < pts.length; i++) {
+          let dEnd = 1e9;
+          for (const [es] of ends) dEnd = Math.min(dEnd, Math.abs(pts[i].s - es));
+          const extra = 14 * (1 - DR.smooth(8, 80, dEnd));
+          lo[i] = raw[i] - cut - extra;
+          hi[i] = raw[i] + cut * 0.6 + extra;
+        }
+        const endIdx = ends.map(([es, et]) => [pts.findIndex((p) => p.s === es), et]);
+        for (let it = 0; it < 4; it++) {
+          for (let i = 0; i < hs.length; i++) hs[i] = DR.clamp(hs[i], lo[i], hi[i]);
+          for (const [ei, et] of endIdx) if (ei >= 0) hs[ei] = et;
+          for (let pass = 0; pass < 2; pass++) {
+            for (let i = 1; i < hs.length; i++) {
+              const g = grade * (pts[i].s - pts[i - 1].s);
+              hs[i] = DR.clamp(hs[i], hs[i - 1] - g, hs[i - 1] + g);
+            }
+            for (let i = hs.length - 2; i >= 0; i--) {
+              const g = grade * (pts[i + 1].s - pts[i].s);
+              hs[i] = DR.clamp(hs[i], hs[i + 1] - g, hs[i + 1] + g);
+            }
+          }
         }
         for (let i = 0; i < pts.length; i++) {
-          let t = DR.clamp(hs[i], raw[i] - cut, raw[i] + cut * 0.6);
+          let t = hs[i];
           for (const [es, et] of ends) {
             const d = Math.abs(pts[i].s - es);
             if (d < 14) t = DR.lerp(t, Math.max(et, raw[i] - 0.25), 1 - DR.smooth(0, 14, d));
           }
           const dR = this.riverDist(pts[i].x, pts[i].z),
             w = this.riverW(pts[i].x, pts[i].z);
-          if (dR < w + 4) t = Math.max(t, WATER - 0.55);
+          if (dR < w + 4) t = Math.max(t, WATER - (road.ford || 0.55));
           pts[i].h = t;
         }
         this.roads.push({ id: road.id, type: road.type, path: pts, length: pts[pts.length - 1].s });
@@ -496,7 +564,8 @@
                 dz = j * CELL - p.z;
               const d = Math.sqrt(dx * dx + dz * dz);
               if (d > R) continue;
-              const w = 1 - DR.smooth(hw, R, d) - d * 1e-4;
+              // trails give way to the main roads where they meet
+              const w = (1 - DR.smooth(hw, R, d) - d * 1e-4) * (road.type === 2 ? 0.97 : 1);
               const k = j * S + i;
               if (w > roadW[k]) {
                 roadW[k] = w;
@@ -532,8 +601,14 @@
         }
         const lat = Math.abs(roadLat[k]);
         const main = roadT[k] !== 2;
-        const groove = main ? 0.085 * Math.exp(-(((lat - 0.85) / 0.24) ** 2)) : 0.03 * Math.exp(-(((lat - 0.8) / 0.3) ** 2));
-        H[k] = DR.lerp(H[k], roadH[k] - 0.05 - groove, w);
+        // worn wheel ruts, and loose rocky steps on the trails and the mountain road
+        const groove = main ? 0.11 * Math.exp(-(((lat - 0.85) / 0.24) ** 2)) : 0.075 * Math.exp(-(((lat - 0.8) / 0.28) ** 2));
+        const i0 = k % S,
+          j0 = (k / S) | 0;
+        let rough = 0;
+        if (roadT[k] === 3) rough = Math.max(0, n(i0 * 0.55 + 11, j0 * 0.55 - 7)) * 0.2 + n(i0 * 1.3, j0 * 1.3) * 0.04;
+        else if (roadT[k] === 2) rough = Math.max(0, n(i0 * 0.6 - 3, j0 * 0.6 + 5)) * 0.12;
+        H[k] = DR.lerp(H[k], roadH[k] - 0.05 - groove + rough, w);
         if (w > 0.5) {
           const i = k % S,
             j = (k / S) | 0;
@@ -575,13 +650,18 @@
       const nearLoc = (x, z) => this.locations.some((l) => Math.hypot(x - l.x, z - l.z) < l.pad + 14);
       this.pits = [];
       for (const road of this.roads) {
-        if (road.type !== 1) continue;
-        let s = 30 + r() * 30;
-        while (s < road.length - 35) {
-          const len = 14 + r() * 16,
-            deep = r() < 0.45;
-          const mid = road.path[Math.min(road.path.length - 1, Math.round((s + len / 2) / 0.5))];
-          const ok = r() < 0.66 && !nearLoc(mid.x, mid.z) && this.riverDist(mid.x, mid.z) > this.riverW(mid.x, mid.z) + 6;
+        if (road.type === 3) continue;
+        const trail = road.type === 2;
+        let s = 26 + r() * 26;
+        while (s < road.length - 30) {
+          const len = 14 + r() * 18,
+            deep = r() < (trail ? 0.4 : 0.55);
+          const mid = road.path.find((q) => q.s >= s + len / 2) || road.path[road.path.length - 1];
+          // mud collects on the flats and in the dips, not halfway up a climb
+          const qa = road.path.find((q) => q.s >= s - 6) || mid,
+            qb = road.path.find((q) => q.s >= s + len + 6) || road.path[road.path.length - 1];
+          const slope = Math.abs(qb.h - qa.h) / Math.max(1, qb.s - qa.s);
+          const ok = r() < (trail ? 0.55 : 0.8) && slope < (deep ? 0.07 : 0.11) && !nearLoc(mid.x, mid.z) && this.riverDist(mid.x, mid.z) > this.riverW(mid.x, mid.z) + 6 && this.lakeDist(mid.x, mid.z).d > 6;
           if (ok) {
             this.pits.push({ x: mid.x, z: mid.z, deep, len });
             for (const p of road.path) {
@@ -590,7 +670,7 @@
               stamp(p.x, p.z, 3.3 + 1.1 * n(p.x / 9, p.z / 9), deep, taper);
             }
           }
-          s += len + 55 + r() * 45;
+          s += len + 38 + r() * 40;
         }
       }
       for (const [x, z, rad] of PLAN.bogs) {
@@ -600,8 +680,17 @@
       for (let k = 0; k < S * S; k++) {
         const w = pitW[k];
         if (w < 0.15) continue;
-        H[k] -= w * (pitDeep[k] ? 0.3 : 0.17);
-        T.mat[k] = pitDeep[k] && w > 0.55 ? M.DEEP : M.MUD;
+        // where a bog crosses a steep stretch of road it is slick mud, not a sinkhole
+        let deep = pitDeep[k];
+        if (deep && T.rlat[k] !== -128) {
+          const i = k % S,
+            j = (k / S) | 0;
+          const gx = (H[Math.min(k + 2, S * S - 1)] - H[Math.max(k - 2, 0)]) / (4 * CELL),
+            gz = (H[Math.min(k + 2 * S, S * S - 1)] - H[Math.max(k - 2 * S, 0)]) / (4 * CELL);
+          if (Math.hypot(gx, gz) > 0.09 && i > 2 && j > 2) deep = 0;
+        }
+        H[k] -= w * (deep ? 0.36 : 0.2);
+        T.mat[k] = deep && w > 0.55 ? M.DEEP : M.MUD;
       }
     }
 
@@ -629,6 +718,8 @@
         return hi - lo;
       };
       for (const road of this.roads) {
+        // the mountain road drains; puddles sit on the valley roads and trails
+        if (road.type === 3) continue;
         let s = 45 + r() * 40;
         const P = road.path;
         let i = 0;
@@ -644,10 +735,10 @@
             !near(p.x, p.z, this.pits, 16) &&
             !near(p.x, p.z, this.ponds, 40) &&
             this.riverDist(p.x, p.z) > this.riverW(p.x, p.z) + 12;
-          const c = ok && { x: p.x, z: p.z, tx: p.tx, tz: p.tz, a: 4.2 + r() * 3.2, b: road.type === 1 ? 3.6 : 3.0, depth: 0.36 + r() * 0.4, road: true };
-          if (c && rimSpan(c) < 1.1) {
+          const c = ok && { x: p.x, z: p.z, tx: p.tx, tz: p.tz, a: 4.2 + r() * 3.6, b: road.type === 1 ? 3.4 : 2.9, depth: 0.4 + r() * 0.45, road: true };
+          if (c && rimSpan(c) < 1.1 && this.lakeDist(p.x, p.z).d > 12) {
             this.ponds.push(c);
-            s += 60 + r() * 60;
+            s += 45 + r() * 50;
           } else s += 8;
         }
       }
@@ -807,7 +898,7 @@
           const p = mi === M.ROCK ? 0.5 : 0.035;
           if (a > p) continue;
           const rd = this.roadDist(x, z);
-          if (rd < (mi === M.ROCK ? 2.4 : 4.5)) continue;
+          if (rd < (mi === M.ROCK ? 3.4 : 4.5)) continue;
           const h = T.height(x, z);
           if (h < WATER - 0.6 || h < this.waterAt(x, z) || nearLoc(x, z, 2) || this.inField(x, z, 2)) continue;
           if (this.abandoned.some((q) => Math.hypot(x - q.x, z - q.z) < 8)) continue;
@@ -864,138 +955,186 @@
       }
     }
 
-    // structure parts are boxes / cylinders in location-local coords
+    // structure parts are boxes / cylinders in location-local coords; boxes may be tilted (roofs)
     genStructures() {
-      const B = (x, y, z, sx, sy, sz, col, coll) => ({ k: 'box', x, y, z, sx, sy, sz, col, coll });
+      const B = (x, y, z, sx, sy, sz, col, coll, rot) => Object.assign({ k: 'box', x, y, z, sx, sy, sz, col, coll }, rot || {});
       const C = (x, y, z, r, h, col, coll, axis) => ({ k: 'cyl', x, y, z, r, h, col, coll, axis: axis || 'y' });
-      const wood = 0x7a5c3e,
-        darkWood = 0x5a4330,
-        metal = 0x5e6360,
-        roof = 0x3d4446,
-        concrete = 0x8d8a82,
-        rust = 0x8a4b2c,
-        log = 0x6b4a31;
+      const plank = 0x6f5640,
+        darkWood = 0x4a3726,
+        tin = 0x6c7170,
+        tinRoof = 0x4f5556,
+        rustRoof = 0x6e4630,
+        concrete = 0x8a877e,
+        rust = 0x7d4429,
+        log = 0x5e4330,
+        paintRed = 0x7a3226,
+        paintGreen = 0x3d5a3c,
+        white = 0xcfcbbf;
+      // gable roof over a box house: two tilted slabs
+      const gable = (x, z, w, d, y, col, alongX) => {
+        const pitch = 0.5;
+        const half = (alongX ? d : w) / 2 + 0.35;
+        const slab = half / Math.cos(pitch);
+        const rise = Math.tan(pitch) * half;
+        return alongX
+          ? [B(x, y + rise / 2 - 0.1, z - half / 2, w + 0.6, 0.14, slab, col, false, { rx: -pitch }), B(x, y + rise / 2 - 0.1, z + half / 2, w + 0.6, 0.14, slab, col, false, { rx: pitch })]
+          : [B(x - half / 2, y + rise / 2 - 0.1, z, slab, 0.14, d + 0.6, col, false, { rz: pitch }), B(x + half / 2, y + rise / 2 - 0.1, z, slab, 0.14, d + 0.6, col, false, { rz: -pitch })];
+      };
       const S = {};
+      // Pine Creek depot: a tin workshop open to the yard, fuel tank, tyre stacks, containers
       S.garage = [
-        B(0, 0, 14, 12.4, 0.06, 9, concrete),
-        B(0, 0, 18.5, 12.4, 4.6, 0.35, 0x8b6b4a, true),
-        B(-6.1, 0, 14, 0.35, 4.6, 9.2, 0x8b6b4a, true),
-        B(6.1, 0, 14, 0.35, 4.6, 9.2, 0x8b6b4a, true),
-        B(0, 4.6, 14, 13.4, 0.3, 10.2, roof),
-        B(0, 4.0, 9.5, 12.6, 0.6, 0.35, darkWood),
-        B(-4, 0, 17.6, 3, 1.0, 1.0, metal),
-        C(-7.4, 0, 10.4, 0.32, 0.95, 0x2d5a3a, true),
-        C(-7.5, 0, 11.3, 0.32, 0.95, rust, true),
-        C(-8.2, 0, 10.8, 0.32, 0.95, 0x2d5a3a, true),
-        C(7.4, 0, 9.8, 0.32, 0.95, rust, true),
-        B(8.5, 0, 13, 2.2, 1.2, 3.4, 0x6f7a6a, true),
+        B(0, 0, -14, 14, 0.06, 9, concrete),
+        B(0, 0, -18.6, 14, 5.2, 0.3, tin, true),
+        B(-7, 0, -14, 0.3, 5.2, 9.3, tin, true),
+        B(7, 0, -14, 0.3, 5.2, 9.3, tin, true),
+        B(0, 4.6, -9.5, 14, 0.6, 0.3, darkWood),
+        ...gable(0, -14, 14.2, 9.6, 5.2, tinRoof, false),
+        B(-4.5, 0, -17.6, 3.4, 1.0, 1.1, 0x55504a, true),
+        C(-14, 1.4, -6, 1.3, 6, 0x8f8a7e, true, 'x'),
+        B(-14, 0, -6, 0.3, 1.2, 2.4, rust),
+        B(-11.6, 0, -6, 0.3, 1.2, 2.4, rust),
+        B(-12, 0, 12, 6, 2.5, 2.4, paintGreen, true),
+        B(-12, 2.5, 12, 6, 2.5, 2.4, 0x7a6a45, true),
+        C(9, 0, -16, 0.5, 0.25, 0x1a1a18, true),
+        C(9, 0.25, -16, 0.5, 0.25, 0x1a1a18, false),
+        C(9, 0.5, -16, 0.5, 0.25, 0x1a1a18, false),
+        C(10.2, 0, -15, 0.5, 0.25, 0x1a1a18, true),
+        C(-8.5, 0, 5, 0.32, 0.95, paintGreen, true),
+        C(-9.2, 0, 5.6, 0.32, 0.95, rust, true),
       ];
+      // Ford fuel stop: twin tanks on cradles, pump island under a canopy, a booth
       S.fuel = [
-        C(9, 1.3, -1, 1.3, 6.5, 0xa8a49a, true, 'z'),
-        B(9, 0, -3.2, 2.4, 1.3, 0.3, metal),
-        B(9, 0, 1.2, 2.4, 1.3, 0.3, metal),
-        B(5.2, 0, 2.5, 0.8, 1.9, 0.6, 0xb84a2a, true),
-        B(5.2, 1.9, 2.5, 0.9, 0.2, 0.7, 0x333333),
-        B(10.5, 0, 8, 3.2, 2.6, 3, 0x6d7d6c, true),
-        B(10.5, 2.6, 8, 3.6, 0.2, 3.4, roof),
-        C(-7, 0, -6, 0.32, 0.95, rust, true),
-        C(-7.7, 0, -5.4, 0.32, 0.95, 0x2d5a3a, true),
+        C(-4, 1.4, 12, 1.25, 7, 0xa49f92, true, 'x'),
+        C(4.4, 1.4, 12, 1.25, 7, 0x8d4b2e, true, 'x'),
+        B(-4, 0, 9.6, 0.3, 1.1, 0.3, rust),
+        B(-4, 0, 14.4, 0.3, 1.1, 0.3, rust),
+        B(4.4, 0, 9.6, 0.3, 1.1, 0.3, rust),
+        B(4.4, 0, 14.4, 0.3, 1.1, 0.3, rust),
+        B(8, 0, 6, 2.6, 0.25, 1.2, concrete),
+        B(7.4, 0.25, 6, 0.6, 1.7, 0.5, paintRed, true),
+        B(8.6, 0.25, 6, 0.6, 1.7, 0.5, paintRed, true),
+        C(5.2, 0, 4.2, 0.12, 3.6, tin, true),
+        C(10.8, 0, 7.8, 0.12, 3.6, tin, true),
+        B(8, 3.6, 6, 6.4, 0.2, 4.4, tinRoof),
+        B(-12, 0, -10, 3, 2.6, 2.6, white, true),
+        ...gable(-12, -10, 3, 2.6, 2.6, rustRoof, true),
+        C(-8, 0, -14, 0.32, 0.95, paintRed, true),
       ];
+      // Upper cut: log decks on skids, a loader mast and a crew cabin
       S.logyard = [];
       for (let row = 0; row < 3; row++)
         for (let c = 0; c < 6 - row; c++) {
-          S.logyard.push(C(-9 + c * 0.62 + row * 0.31, 0.3 + row * 0.54, -9, 0.3, 6, log, false, 'z'));
-          S.logyard.push(C(6 + c * 0.62 + row * 0.31, 0.3 + row * 0.54, -11, 0.3, 6, log, false, 'z'));
+          S.logyard.push(C(-12 + c * 0.64 + row * 0.32, 0.32 + row * 0.56, -12, 0.32, 6.5, log, false, 'z'));
+          S.logyard.push(C(5 + c * 0.64 + row * 0.32, 0.32 + row * 0.56, -13, 0.32, 6.5, log, false, 'z'));
         }
-      S.logyard.push(B(-7.45, 0, -9, 3.8, 1.6, 6, log, true), B(7.55, 0, -11, 3.8, 1.6, 6, log, true));
+      S.logyard.push(B(-10.4, 0, -12, 3.9, 1.7, 6.5, log, true), B(6.6, 0, -13, 3.9, 1.7, 6.5, log, true));
       S.logyard.push(
-        C(0, 0, -14, 0.35, 7, metal, true),
-        B(0, 6.6, -11, 0.4, 0.4, 7, 0xc9a13a),
-        B(0, 6.0, -14.5, 1.2, 1.2, 1.2, 0x555b58),
-        B(14, 0, -1, 3.2, 2.6, 3.2, 0x7d6a52, true),
-        B(14, 2.6, -1, 3.8, 0.25, 3.8, roof)
+        C(-1.5, 0, -17, 0.4, 7.5, 0x8c6a1e, true),
+        B(-1.5, 7.1, -14, 0.4, 0.4, 7, 0x8c6a1e),
+        B(-1.5, 6.4, -10.8, 0.9, 1.1, 0.9, 0x4c4f4c),
+        B(0, 0, 14, 4.2, 2.6, 3.2, plank, true),
+        ...gable(0, 14, 4.2, 3.2, 2.6, tinRoof, false),
+        B(1.6, 0.9, 12.38, 0.8, 0.7, 0.04, 0x1d2a30)
       );
+      // River mill: a long shed, a tall stack, sawdust heap and the incoming log deck
       S.sawmill = [
-        B(-7, 0, -10, 14, 5.5, 9, 0x8e7457, true),
-        B(-7, 5.5, -12.4, 15, 0.3, 5.2, roof),
-        B(-7, 5.5, -7.6, 15, 0.3, 5.2, roof),
-        B(8, 0, -9, 7, 0.4, 6, darkWood),
-        C(8, 0.4, -9, 0.08, 4.6, 0x444444, false),
-        C(4.8, 0, -11.6, 0.18, 3.6, wood, true),
-        C(11.2, 0, -11.6, 0.18, 3.6, wood, true),
-        C(4.8, 0, -6.4, 0.18, 3.6, wood, true),
-        C(11.2, 0, -6.4, 0.18, 3.6, wood, true),
-        B(8, 3.6, -9, 7.6, 0.25, 6.4, roof),
-        B(-14, 0, 4, 3, 1.4, 6, log, true),
+        B(14, 0, 0, 9, 5.6, 22, 0x6b5a46, true),
+        ...gable(14, 0, 9, 22, 5.6, rustRoof, false),
+        B(9.45, 0, -4, 0.1, 3.6, 4, 0x2b2420),
+        C(19, 0, -14, 0.55, 15, 0x3a3a38, true),
+        C(19, 15, -14, 0.7, 0.4, 0x2a2a28, false),
+        C(22, 0, 14, 3.2, 2.2, 0xa88d62, true),
+        C(22, 2.2, 14, 2.0, 1.0, 0xa88d62, false),
+        B(-14, 0, 12, 4.6, 0.3, 8, darkWood),
+        B(-16.4, 0, 12, 0.25, 1.4, 8, darkWood),
       ];
-      S.tower = [];
-      const L = 1.5,
-        ht = 9;
-      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) S.tower.push(C(5 + sx * L, 0, sz * L, 0.16, ht + 2.6, wood, true));
-      S.tower.push(
-        B(5, ht, 0, 3.8, 0.25, 3.8, darkWood),
-        B(5, ht + 0.25, -1.85, 3.8, 1.0, 0.1, wood),
-        B(5, ht + 0.25, 1.85, 3.8, 1.0, 0.1, wood),
-        B(3.15, ht + 0.25, 0, 0.1, 1.0, 3.8, wood),
-        B(5, ht + 2.6, 0, 4.4, 0.25, 4.4, roof),
-        B(6.9, 0, 0, 0.1, ht, 0.8, darkWood)
-      );
-      const stone = 0x9a968c,
-        red = 0x8e3b2a,
-        white = 0xd8d4c8;
-      S.quarry = [
-        B(10, 0, 9, 6, 5.5, 5, 0x6b6f6a, true),
-        B(10, 5.5, 9, 6.6, 0.3, 5.6, rust),
-        B(10, 2.6, 14.8, 1.4, 0.35, 7.6, 0x3a3d3b),
-        C(10, 0, 18, 0.15, 2.9, metal, true),
-        B(-9, 0, 11, 4.2, 2.7, 3.2, 0xb8a46a, true),
-        B(-9, 2.7, 11, 4.8, 0.25, 3.8, roof),
-        B(1, 0, 15, 2.6, 1.3, 1.6, stone, true),
-        B(3.2, 0, 14.5, 1.6, 1.0, 1.5, stone, true),
-        B(1.8, 1.3, 15, 1.4, 0.9, 1.3, stone),
-        B(-14, 0, 4, 0.8, 1.9, 0.6, 0xb84a2a, true),
-        C(-17, 1.1, 4.5, 1.1, 4.2, 0xa8a49a, true, 'x'),
-        C(16, 0, 15, 0.32, 0.95, rust, true),
-      ];
-      S.relay = [];
-      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) S.relay.push(C(-4 + sx * 0.9, 0, -5 + sz * 0.9, 0.09, 19, metal, true));
-      for (let y = 2; y < 19; y += 2.4) S.relay.push(B(-4, y, -5, 1.9, 0.08, 1.9, white));
-      S.relay.push(
-        C(-4, 19, -5, 0.05, 4, metal, false),
-        B(-4, 15, -4, 0.2, 0.9, 0.5, white),
-        B(5, 0, -6, 4.4, 2.8, 3.6, 0x9aa39a, true),
-        B(5, 2.8, -6, 5, 0.25, 4.2, roof),
-        C(8.2, 0, -3.4, 0.6, 1.6, 0x8c8a7c, true)
-      );
+      // Old village: cabins with pitched roofs, a barn, a well and haystacks
       S.farm = [
-        B(-13, 0, 13, 10, 5.2, 8, red, true),
-        B(-13, 5.2, 11, 10.6, 0.3, 4.6, roof, false),
-        B(-13, 5.2, 15, 10.6, 0.3, 4.6, roof, false),
-        B(-13, 0, 8.95, 3.4, 3.6, 0.1, 0x3c2a1e),
-        B(4, 0, 17, 6.5, 3.2, 5, white, true),
-        B(4, 3.2, 17, 7.1, 0.3, 5.6, 0x5c3a2c),
-        B(4.4, 0, 14.45, 1.0, 2.1, 0.1, 0x4a3426),
-        C(-23, 0, -3, 2.1, 9, 0xb7b4aa, true),
-        C(-23, 9, -3, 2.3, 0.5, roof, false),
-        B(16, 0, 15, 5, 3.1, 4.4, wood, true),
-        B(16, 3.1, 15, 5.6, 0.25, 5, roof),
+        B(-14, 0, 6, 6, 3, 5, plank, true),
+        ...gable(-14, 6, 6, 5, 3, rustRoof, false),
+        B(-14, 0.9, 3.47, 1, 1.9, 0.06, 0x2a1f16),
+        B(4, 0, 16, 5, 2.8, 4.4, 0x7a6248, true),
+        ...gable(4, 16, 5, 4.4, 2.8, tinRoof, true),
+        B(14, 0, -12, 8, 4.6, 6, paintRed, true),
+        ...gable(14, -12, 8, 6, 4.6, 0x3e3a35, false),
+        B(14, 0, -8.97, 3, 3.6, 0.08, 0x2a1f16),
+        C(-10, 0, -2, 0.75, 0.9, 0x6d6a62, true),
+        B(-10, 0.9, -2, 1.7, 0.1, 0.2, darkWood),
+        C(-20, 0, -11, 1.3, 1.7, 0xb29a56, true),
+        C(-18, 0, -14, 1.2, 1.5, 0xa38b4c, true),
+        B(-6, 0, 22, 10, 0.9, 0.12, darkWood),
       ];
-      for (let i = 0; i < 6; i++) S.farm.push(C(-19 + (i % 3) * 1.5, 0.65 + Math.floor(i / 3) * 1.25, 5 + (i % 2) * 0.2, 0.65, 1.2, 0xc7a659, i < 3, 'x'));
+      // North camp: two bunkhouses, log decks, fuel tank, a fire pit
       S.lumber = [
-        B(-6, 0, 14, 6, 3, 4.5, 0x6d5137, true),
-        B(-6, 3, 14, 6.6, 0.3, 5.1, roof),
-        C(4, 0, 13, 0.3, 7.5, 0xc9a13a, true),
-        B(4, 7.2, 10, 0.35, 0.35, 7, 0xc9a13a),
-        B(4, 6.4, 6.8, 0.9, 0.9, 0.9, 0x555b58),
-        C(17, 1.2, 14, 1.2, 5, 0xa8a49a, true, 'z'),
-        B(15, 0, 10.5, 0.8, 1.9, 0.6, 0xb84a2a, true),
+        B(16, 0, -6, 4.4, 2.8, 9, plank, true),
+        ...gable(16, -6, 4.4, 9, 2.8, tinRoof, false),
+        B(-16, 0, -8, 4.4, 2.8, 9, 0x6a5a44, true),
+        ...gable(-16, -8, 4.4, 9, 2.8, rustRoof, false),
+        C(-12, 1.3, -18, 1.2, 4.6, 0x8f8a7e, true, 'z'),
+        C(-20, 0, -18, 0.9, 0.3, 0x4a4844, true),
       ];
       for (let row = 0; row < 3; row++)
-        for (let c = 0; c < 7 - row; c++) {
-          S.lumber.push(C(10 + c * 0.66 + row * 0.33, 0.33 + row * 0.58, 1, 0.33, 7.5, log, false, 'z'));
-          S.lumber.push(C(-16 + c * 0.66 + row * 0.33, 0.33 + row * 0.58, -10, 0.33, 7.5, log, false, 'z'));
-        }
-      S.lumber.push(B(12, 0, 1, 4.6, 1.8, 7.5, log, true), B(-14, 0, -10, 4.6, 1.8, 7.5, log, true));
+        for (let c = 0; c < 6 - row; c++) S.lumber.push(C(13 + c * 0.66 + row * 0.33, 0.33 + row * 0.58, 12, 0.33, 7.5, log, false, 'z'));
+      S.lumber.push(B(14.65, 0, 12, 4.0, 1.8, 7.5, log, true));
+      // Stone pit: crusher plant with a conveyor, stone heaps, site cabin
+      S.quarry = [
+        B(-12, 0, 0, 6, 5, 6, 0x5f625e, true),
+        B(-12, 5, 0, 6.6, 0.3, 6.6, rust),
+        B(-12, 2.8, 7, 1.3, 0.3, 8.5, 0x34322f, false, { rx: -0.32 }),
+        C(-12, 0, 10.5, 0.15, 2.0, tin, true),
+        C(12, 0, 12, 2.6, 1.6, 0x8f8b82, true),
+        C(12, 1.6, 12, 1.6, 1.0, 0x8f8b82, false),
+        C(16, 0, 7, 1.8, 1.2, 0x7f7b72, true),
+        B(-15, 0, -8, 4.4, 2.7, 3.2, 0xb19d64, true),
+        ...gable(-15, -8, 4.4, 3.2, 2.7, tinRoof, true),
+        C(-19, 0, -3, 0.32, 0.95, rust, true),
+      ];
+      // fire lookouts: a tall braced tower with a cab
+      S.tower = [];
+      const L = 1.6,
+        ht = 10;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) S.tower.push(C(5 + sx * L, 0, sz * L, 0.17, ht + 2.8, darkWood, true));
+      for (let y = 2.5; y < ht; y += 2.5) {
+        S.tower.push(B(5, y, -L, 3.4, 0.12, 0.12, plank), B(5, y, L, 3.4, 0.12, 0.12, plank));
+        S.tower.push(B(5 - L, y, 0, 0.12, 0.12, 3.4, plank), B(5 + L, y, 0, 0.12, 0.12, 3.4, plank));
+      }
+      S.tower.push(
+        B(5, ht, 0, 4.2, 0.25, 4.2, darkWood),
+        B(5, ht + 0.25, -2.05, 4.2, 1.0, 0.1, plank),
+        B(5, ht + 0.25, 2.05, 4.2, 1.0, 0.1, plank),
+        B(2.95, ht + 0.25, 0, 0.1, 1.0, 4.2, plank),
+        ...gable(5, 0, 4.6, 4.6, ht + 2.8, rustRoof, false),
+        B(7.2, 0, 0, 0.1, ht, 0.9, darkWood)
+      );
+      // Radio mast: lattice tower, equipment hut, generator
+      S.relay = [];
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) S.relay.push(C(-4 + sx * 1.0, 0, -6 + sz * 1.0, 0.09, 22, 0x9a9e9c, true));
+      for (let y = 2; y < 22; y += 2.2) S.relay.push(B(-4, y, -6, 2.1, 0.08, 2.1, 0xb7342a));
+      S.relay.push(
+        C(-4, 22, -6, 0.05, 4.5, 0x9a9e9c, false),
+        B(5, 0, -7, 4.6, 2.8, 3.6, 0x8a948a, true),
+        ...gable(5, -7, 4.6, 3.6, 2.8, tinRoof, true),
+        B(9, 0, -3, 1.6, 1.3, 1.1, 0x55604f, true)
+      );
+      // signs on the buildings (location-local) and the spot where delivered logs pile up
+      const SIGNS = {
+        garage: ['PINE CREEK DEPOT', 0, 4.9, -9.3, 0, 6],
+        fuel: ['FUEL', 8, 3.95, 8.25, 0, 2.6],
+        logyard: ['UPPER CUT', 0, 2.2, 12.35, Math.PI, 3.2],
+        sawmill: ['RIVER MILL', 9.4, 4.2, 4, -Math.PI / 2, 5],
+        farm: ['OLD VILLAGE', 14, 3.9, -8.9, 0, 4],
+        lumber: ['NORTH CAMP', 13.75, 2.1, -6, -Math.PI / 2, 3.6],
+        quarry: ['STONE PIT', -15, 2.0, -6.35, 0, 3.2],
+        relay: ['RADIO MAST', 5, 2.0, -5.15, 0, 3.2],
+      };
+      this.signs = [];
+      for (const id in SIGNS) {
+        const l = this.loc[id],
+          [text, x, y, z, ry, w] = SIGNS[id];
+        this.signs.push({ text, x: l.x + x, y: l.y + y, z: l.z + z, ry, w });
+      }
+      const mill = this.loc.sawmill;
+      this.pile = { x: mill.x - 14, y: mill.y + 0.6, z: mill.z + 12 };
       this.structs = [];
       for (const l of this.locations) {
         const parts = l.tower ? S.tower : S[l.id];

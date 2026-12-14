@@ -174,12 +174,12 @@
   // the volume; clat: diesel injector clatter; roar: exhaust; turbo; pops: crackle on the overrun;
   // whine: gearbox whine; horn: [Hz...] and whether it is an air horn.
   DR.ENGINE_SOUND = {
-    ferret: { wave: 'petrol', cyl: 4, idle: 980, red: 7200, lope: 0.05, clat: 0.15, roar: 1.4, turbo: 0, pops: 1, whine: 0.3, gain: 0.85, horn: [520, 640], air: false, susp: 'coil' },
-    marten: { wave: 'diesel', cyl: 5, idle: 780, red: 4300, lope: 0.12, clat: 0.9, roar: 1.0, turbo: 0.8, pops: 0, whine: 0.5, gain: 1, horn: [415, 510], air: false, susp: 'coil' },
-    wolf: { wave: 'v8', cyl: 8, idle: 640, red: 5600, lope: 0.5, clat: 0.2, roar: 1.5, turbo: 0, pops: 0.5, whine: 0.4, gain: 1.05, horn: [350, 440], air: false, susp: 'coil' },
-    ox: { wave: 'tractor', cyl: 4, idle: 700, red: 2400, lope: 0.35, clat: 1.6, roar: 0.8, turbo: 0, pops: 0, whine: 0.2, gain: 1, horn: [300], air: false, susp: 'leaf' },
-    bison: { wave: 'diesel', cyl: 6, idle: 600, red: 2500, lope: 0.08, clat: 1.1, roar: 1.1, turbo: 1.2, pops: 0, whine: 0.8, gain: 1.1, horn: [185, 233, 277], air: true, susp: 'leaf' },
-    mammoth: { wave: 'bigdiesel', cyl: 8, idle: 540, red: 2200, lope: 0.22, clat: 1.3, roar: 1.3, turbo: 1.7, pops: 0, whine: 1, gain: 1.2, horn: [156, 196, 233], air: true, susp: 'leaf' },
+    otter: { wave: 'petrol', cyl: 4, idle: 1050, red: 6600, lope: 0.1, clat: 0.3, roar: 1.4, turbo: 0, pops: 1, whine: 0.3, gain: 0.85, horn: [560, 680], air: false, susp: 'coil' },
+    hare: { wave: 'petrol', cyl: 4, idle: 800, red: 4800, lope: 0.16, clat: 0.35, roar: 1.1, turbo: 0, pops: 0.4, whine: 0.45, gain: 0.95, horn: [430, 520], air: false, susp: 'leaf' },
+    badger: { wave: 'diesel', cyl: 6, idle: 700, red: 3000, lope: 0.08, clat: 1.0, roar: 1.0, turbo: 0.6, pops: 0, whine: 0.7, gain: 1.0, horn: [300, 380], air: false, susp: 'leaf' },
+    beaver: { wave: 'tractor', cyl: 6, idle: 650, red: 2300, lope: 0.25, clat: 1.4, roar: 0.9, turbo: 1.0, pops: 0, whine: 0.4, gain: 1.05, horn: [260], air: false, susp: 'leaf' },
+    moose: { wave: 'diesel', cyl: 6, idle: 620, red: 2600, lope: 0.1, clat: 1.2, roar: 1.1, turbo: 1.1, pops: 0, whine: 0.8, gain: 1.1, horn: [185, 233, 277], air: true, susp: 'leaf' },
+    bear: { wave: 'bigdiesel', cyl: 8, idle: 540, red: 2200, lope: 0.22, clat: 1.3, roar: 1.3, turbo: 1.7, pops: 0, whine: 1, gain: 1.2, horn: [156, 196, 233], air: true, susp: 'leaf' },
   };
   const WAVES = {
     diesel: (n) => (n % 2 ? 1 : 0.6) / Math.pow(n, 0.75),
@@ -425,7 +425,7 @@
     setProfile(id) {
       if (!this.ctx || this.profId === id) return;
       this.profId = id;
-      const P = (this.prof = DR.ENGINE_SOUND[id] || DR.ENGINE_SOUND.marten);
+      const P = (this.prof = DR.ENGINE_SOUND[id] || DR.ENGINE_SOUND.hare);
       const harm = 28,
         re = new Float32Array(harm),
         im = new Float32Array(harm);

@@ -74,9 +74,34 @@
         const behind = v.yaw() + (v.speedF < -1 ? 0 : Math.PI);
         this.yaw += wrapA(behind - this.yaw) * (1 - Math.exp(-dt * 1.2));
       }
-      const d = sp.cam.dist * this.zoom;
+      let d = sp.cam.dist * this.zoom;
       const cp = Math.cos(this.pitch);
-      const want = this.tmp.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp).multiplyScalar(d).add(this.tgt);
+      // keep tree crowns out of the shot: walk out from the truck and stop short of the first crown
+      const dx = Math.sin(this.yaw) * cp,
+        dy = Math.sin(this.pitch),
+        dz = Math.cos(this.yaw) * cp;
+      const near = this._near || (this._near = []);
+      for (let k = 2.5; k < d; k += 0.9) {
+        const px = this.tgt.x + dx * k,
+          py = this.tgt.y + dy * k,
+          pz = this.tgt.z + dz * k;
+        let hit = false;
+        for (const c of this.W.query(px, pz, 2.6, near)) {
+          const t = c.tree;
+          if (!t) continue;
+          const rc = 1.9 * t.s;
+          if (Math.abs(px - t.x) > rc || Math.abs(pz - t.z) > rc) continue;
+          if (py > t.y + 2.2 * t.s && py < t.y + 10.5 * t.s && Math.hypot(px - t.x, pz - t.z) < rc) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) {
+          d = Math.max(3, k - 1.2);
+          break;
+        }
+      }
+      const want = this.tmp.set(dx, dy, dz).multiplyScalar(d).add(this.tgt);
       const floor = Math.max(this.T.height(want.x, want.z), this.W.waterAt(want.x, want.z) + 0.2) + 0.8;
       if (want.y < floor) want.y = floor;
       if (!this.init) {
@@ -265,7 +290,7 @@
     async load() {
       this.progress(0.02, 'Loading fonts');
       if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
-      const W = (this.W = new DR.World(1337));
+      const W = (this.W = new DR.World(DR.WORLD_SEED));
       this.T = W.T;
       const steps = W.steps();
       const total = steps.length + 4;
@@ -419,7 +444,7 @@
     // first free parking spot in the garage yard
     parkAtGarage(v, hint) {
       const g = this.W.loc.garage;
-      const spots = [[-5, -6], [6, -3], [-12, -9], [12, -10], [0, -14], [-15, 2], [15, 4], [-8, 10]];
+      const spots = [[-3, -4], [4, -5], [-3, 5], [5, 6], [0, 13], [-10, -1], [12, -6], [-6, 14]];
       let best = spots[(hint || 0) % spots.length];
       for (const s of spots) {
         const x = g.x + s[0],
@@ -430,7 +455,7 @@
           break;
         }
       }
-      v.place(g.x + best[0], g.z + best[1], Math.PI);
+      v.place(g.x + best[0], g.z + best[1], g.parkYaw !== undefined ? g.parkYaw : Math.PI);
       v.awake = 1;
     }
     // no static obstacle within rad of (x, z)
@@ -470,7 +495,7 @@
       this.fleet.push(v);
       this.parkAtGarage(v, this.fleet.length);
       this.audio.chime();
-      this.hud.popup(sp.name, ['Bought for ' + DR.fmtMoney(sp.price), 'Parked at the garage'], 'medal');
+      this.hud.popup(sp.name, ['Bought for ' + DR.fmtMoney(sp.price), 'Parked at ' + this.W.loc.garage.name], 'medal');
       this.save();
       this.menu.render();
     }
@@ -704,7 +729,7 @@
         }
       }
       const c = this.P.tracked();
-      if (!Object.keys(this.P.s.done).length) this.hud.toast('Take the Marten to the West watchtower. Open the menu for contracts.', 'good', 6500);
+      if (!Object.keys(this.P.s.done).length) this.hud.toast('Take the Hare up the trail to the Hill lookout. Open the menu for contracts.', 'good', 6500);
       else if (c) this.hud.toast('Welcome back. Tracking: ' + c.title, 'good', 5000);
     }
 
@@ -845,7 +870,7 @@
         L = this.W.loc,
         v = this.v;
       if (this.trial) return { text: `${this.trial.def.title}: reach the ${L[this.trial.def.to].name}`, target: L[this.trial.def.to] };
-      if (!v.owned) return { text: `Drive the ${v.base.name} to the Garage`, target: L.garage };
+      if (!v.owned) return { text: `Drive the ${v.base.name} to the ${L.garage.name}`, target: L.garage };
       let c = P.tracked();
       // a loaded truck is steered to whichever contract wants its cargo
       if (v.cargo.n && !(c && c.type === 'deliver' && c.kind === v.cargo.kind)) {
@@ -864,7 +889,7 @@
       if (v.cargo.n && v.cargo.kind === c.kind) return { text: `Deliver ${nm.toLowerCase()} to the ${L[c.to].name} (${pg})`, target: L[c.to], prog };
       if (v.capacityFor(c.kind) > 0) return { text: `Load ${nm.toLowerCase()} at the ${L[c.from].name} (${pg})`, target: L[c.from], prog };
       const fits = this.fleet.filter((o) => o.owned && o.capacityFor(c.kind) > 0).map((o) => o.base.name.split(' ')[0]);
-      return { text: `${nm} need a bigger truck (${pg})`, target: L[c.from], sub: fits.length ? 'Switch to: ' + fits.join(', ') : 'Buy one at the garage' };
+      return { text: `${nm} need a bigger truck (${pg})`, target: L[c.from], sub: fits.length ? 'Switch to: ' + fits.join(', ') : 'Buy one in the garage menu' };
     }
     zoneOf(v) {
       for (const l of this.W.locations) if (Math.hypot(v.pos.x - l.x, v.pos.z - l.z) < l.r + 1.5) return l;
@@ -956,7 +981,7 @@
         return v.cargo.n > 0 && P.wanted(kind, zone.id) > 0;
       } else if (a.id === 'take') {
         this.activate(this.fleet.indexOf(a.veh));
-        this.hud.toast(`The ${a.veh.base.name} is low on fuel and battered. Nurse it to the garage.`, 'warn', 5000);
+        this.hud.toast(`The ${a.veh.base.name} is low on fuel and battered. Nurse it to the ${this.W.loc.garage.name}.`, 'warn', 5000);
       } else if (a.id === 'trial') {
         this.startTrial(a.t);
       }
@@ -1081,10 +1106,10 @@
         warn = v.flooded >= 1 ? 'Engine flooded! Back out of the deep water' : 'Water reaching the air intake';
         bad = true;
       } else if (v.fuel <= 0) {
-        warn = 'Out of fuel. Open the menu and tow to the garage';
+        warn = 'Out of fuel. Open the menu and tow to the depot';
         bad = true;
       } else if (v.damage >= v.spec.dmgMax) {
-        warn = 'Critical damage, limping. Repair at the garage';
+        warn = 'Critical damage, limping. Repair at the depot or fuel stop';
         bad = true;
       } else if (this.rollT > 1.5) {
         warn = 'Rolled over. Recover from the menu (or press R)';
@@ -1304,11 +1329,15 @@
           this.routeT = (this.routeT || 0) - 0.3;
           const tgt = obj.target;
           if (!tgt) this.route = null;
-          else if (this.routeT <= 0 || !this.route || this.route.tx !== tgt.x || this.route.tz !== tgt.z) {
+          else if (this.routeT <= 0 || !this.route || this.route.tx !== tgt.x || this.route.tz !== tgt.z || this.route.v !== v || Math.hypot(v.pos.x - this.route.fx, v.pos.z - this.route.fz) > 25) {
+            // recompute on a timer, when the goal changes, and when the truck jumps (switch, tow, recover)
             this.routeT = 2;
             this.route = this.router.route(v.pos, tgt);
             this.route.tx = tgt.x;
             this.route.tz = tgt.z;
+            this.route.v = v;
+            this.route.fx = v.pos.x;
+            this.route.fz = v.pos.z;
           }
           if (this.route) {
             this.route.pts[0] = { x: v.pos.x, z: v.pos.z };

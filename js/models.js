@@ -491,9 +491,11 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     if (geoCache.has(key)) return geoCache.get(key);
     const hw = w / 2;
     const ag = style === 'ag';
-    const lugD = r * (ag ? 0.13 : style === 2 ? 0.1 : style === 1 ? 0.085 : 0.06);
+    // balloon: a fat, round, low-pressure tyre with shallow straight paddles
+    const ball = style === 'ball';
+    const lugD = r * (ball ? 0.04 : ag ? 0.13 : style === 2 ? 0.1 : style === 1 ? 0.085 : 0.06);
     const rr = r - lugD * 0.7;
-    const bead = r * (ag ? 0.58 : 0.6);
+    const bead = r * (ball ? 0.46 : ag ? 0.58 : 0.6);
     const P = (a, b) => new THREE.Vector2(a, b);
     const prof = [
       P(bead, -hw * 0.8), P(bead + (rr - bead) * 0.25, -hw * 0.98), P(bead + (rr - bead) * 0.7, -hw * 1.02), P(rr - r * 0.03, -hw * 0.96),
@@ -503,11 +505,11 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const carcass = new THREE.LatheGeometry(prof, 30);
     carcass.rotateZ(Math.PI / 2);
     const parts = [{ geo: carcass, m: new THREE.Matrix4() }];
-    const n = ag ? 18 : Math.max(16, Math.round(r * 46));
-    const lugL = ((TAU * r) / n) * (ag ? 0.4 : 0.5);
-    const lug = new THREE.BoxGeometry(w * (ag ? 0.56 : 0.44), lugD, lugL);
+    const n = ball ? 26 : ag ? 18 : Math.max(16, Math.round(r * 46));
+    const lugL = ((TAU * r) / n) * (ball ? 0.3 : ag ? 0.4 : 0.5);
+    const lug = new THREE.BoxGeometry(w * (ball ? 0.4 : ag ? 0.56 : 0.44), lugD, lugL);
     const shoulder = new THREE.BoxGeometry(w * 0.12, lugD * 0.9, lugL * 0.9);
-    const ang = ag ? 0.62 : 0.38;
+    const ang = ball ? 0 : ag ? 0.62 : 0.38;
     for (let i = 0; i < n; i++) {
       for (const side of [-1, 1]) {
         const a = ((i + (side > 0 ? 0 : 0.5)) / n) * TAU;
@@ -525,7 +527,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
   function rimGeo(r, w, style) {
     const key = 'r' + [r, w, style].join(',');
     if (geoCache.has(key)) return geoCache.get(key);
-    const br = r * (style === 'ag' ? 0.56 : 0.58);
+    const br = r * (style === 'ag' ? 0.56 : style === 'ball' ? 0.5 : 0.58);
     const parts = [];
     const barrel = new THREE.CylinderGeometry(br, br, w * 0.82, 22, 1, true);
     barrel.rotateZ(Math.PI / 2);
@@ -618,487 +620,441 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     return rot;
   }
   // ---------------------------------------------------------------- vehicles
-  // Each builder fills B (body parts), may add animated extras through ctx and returns notes.
-  function ferret(B, ctx, sp) {
-    // low tub with a nose cone and side pods
-    B.panel('paint', [[1.5, -0.08], [1.58, 0.1], [1.25, 0.3], [0.6, 0.36], [0.35, 0.42], [-0.8, 0.42], [-1.05, 0.5], [-1.5, 0.52], [-1.56, 0.1]], -0.12, null, 1.1, 0.05);
-    B.sym((s) => {
-      B.rbox('paint2', 0.18, 0.28, 1.5, s * 0.62, 0.12, -0.05, 0.06);
-      B.rbox('trim', 0.05, 0.12, 1.2, s * 0.73, 0.18, -0.05, 0.02);
-      // tube cage: main hoop, front hoop, roof rails, rear braces, side bars
-      B.tube('frame', [[s * 0.62, 0.36, -0.42], [s * 0.62, 0.92, -0.5], [s * 0.5, 1.06, -0.52], [0, 1.08, -0.52]], 0.032, 10);
-      B.tube('frame', [[s * 0.6, 0.34, 0.5], [s * 0.56, 0.86, 0.32], [s * 0.46, 1.02, 0.2], [0, 1.03, 0.2]], 0.032, 10);
-      B.strut('frame', [s * 0.48, 1.03, 0.2], [s * 0.5, 1.06, -0.52], 0.03);
-      B.strut('frame', [s * 0.6, 0.92, -0.5], [s * 0.45, 0.52, -1.45], 0.028);
-      B.strut('frame', [s * 0.62, 0.42, 0.45], [s * 0.62, 0.42, -0.42], 0.03);
-      B.strut('frame', [s * 0.6, 0.3, 0.5], [s * 0.42, 0.25, 1.45], 0.028);
-      B.strut('frame', [s * 0.56, 0.86, 0.32], [s * 0.36, 0.38, 1.2], 0.026);
-      // head and tail lights
-      B.cyl('trim', 0.09, 0.08, s * 0.32, 0.36, 1.28, 'z', 12);
-      B.cyl('lens', 0.075, 0.03, s * 0.32, 0.36, 1.33, 'z', 12);
-      B.box('tail', 0.12, 0.08, 0.03, s * 0.38, 0.46, -1.57);
-      // seats and harness
-      seat(B, s * 0.27, 0.32, -0.05, 0.92);
-    });
-    driver(B, 0.27, 0.36, 0.0, 0.92);
-    // light bar on the cage
-    B.rbox('trim', 0.9, 0.09, 0.1, 0, 1.12, 0.22, 0.03);
-    for (const x of [-0.3, -0.1, 0.1, 0.3]) B.cyl('lens', 0.04, 0.03, x, 1.12, 0.28, 'z', 10);
-    // rear engine with exhaust and spare tyre
-    B.rbox('frame', 0.7, 0.42, 0.62, 0, 0.62, -1.1, 0.06);
-    B.rbox('chrome', 0.5, 0.08, 0.5, 0, 0.86, -1.1, 0.03);
-    B.tube('chrome', [[-0.3, 0.55, -1.35], [-0.42, 0.4, -1.5], [-0.42, 0.12, -1.6]], 0.04, 10);
-    B.cyl('frame', 0.09, 0.32, -0.42, 0.1, -1.55, 'z', 10);
-    // nose: bumper tube and winch
-    B.tube('frame', [[-0.55, 0.0, 1.5], [0, 0.04, 1.62], [0.55, 0.0, 1.5]], 0.035, 12);
-    B.rbox('trim', 0.5, 0.16, 0.18, 0, -0.02, 1.52, 0.03);
-    // dash and steering column
-    B.rbox('trim', 0.9, 0.12, 0.2, 0, 0.62, 0.36, 0.04, -0.4);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.27, 0.74, 0.3, -0.9, 0.15);
-    ctx.spare = { r: sp.wheelR * 0.94, w: sp.wheelW, x: 0, y: 0.86, z: -1.42, rx: 0.25 };
-    // independent arms from the tub to each hub (animated)
-    ctx.arms = [
-      { wi: 0, a: [0.42, 0.18, 1.08], off: [-0.08, 0.02, 0] }, { wi: 0, a: [0.42, -0.08, 0.88], off: [-0.08, -0.06, 0] },
-      { wi: 1, a: [-0.42, 0.18, 1.08], off: [0.08, 0.02, 0] }, { wi: 1, a: [-0.42, -0.08, 0.88], off: [0.08, -0.06, 0] },
-      { wi: 2, a: [0.4, 0.2, -0.82], off: [-0.08, 0.02, 0] }, { wi: 2, a: [0.4, -0.06, -1.2], off: [-0.08, -0.06, 0] },
-      { wi: 3, a: [-0.4, 0.2, -0.82], off: [0.08, 0.02, 0] }, { wi: 3, a: [-0.4, -0.06, -1.2], off: [0.08, -0.06, 0] },
-    ];
-    ctx.shocks = [
-      { wi: 0, a: [0.3, 0.62, 1.0], off: [-0.06, 0.05, 0] }, { wi: 1, a: [-0.3, 0.62, 1.0], off: [0.06, 0.05, 0] },
-      { wi: 2, a: [0.3, 0.75, -0.9], off: [-0.06, 0.05, 0] }, { wi: 3, a: [-0.3, 0.75, -0.9], off: [0.06, 0.05, 0] },
-    ];
-    ctx.drumAt = [0, -0.02, 1.52];
-    ctx.decal = { x: 0.56, y: 0.24, z: 0.6, w: 0.62 };
-    ctx.antenna = [-0.5, 1.08, -0.5, 1.3];
-  }
+  // Each builder fills B (body parts), may add animated extras through ctx. Coordinates: x left,
+  // y up, z forward, with the ground roughly at (wheel centre - radius).
 
-  // Boxy long-wheelbase expedition wagon: flat panels, round lamps in square bezels, external
-  // door hinges, alpine roof lights, big square-edged arches. Two liveries:
-  // 0 expedition (external cage, light bar, wing plates), 1 urban (roof rack with four lamps,
-  // rear ladder, window guards, black front panel).
-  function marten(B, ctx, sp) {
-    const L = sp.livery || 0;
-    const ar = [{ z: 1.4, r: 0.62, lift: 0.1 }, { z: -1.4, r: 0.62, lift: 0.1 }];
-    const face = L ? 'trim' : 'paint';
-    // lower body: flat sides, bonnet line, waist
-    B.panel('paint', [[2.16, -0.08], [2.18, 0.47], [2.14, 0.5], [1.18, 0.52], [1.14, 0.6], [-2.24, 0.6], [-2.27, 0.56], [-2.27, -0.2]], -0.2, ar, 1.78, 0.022);
-    // bonnet with its raised centre, flat wing tops
-    B.rbox('paint', 1.06, 0.05, 0.98, 0, 0.535, 1.66, 0.02);
-    B.rbox('trim', 1.08, 0.012, 0.02, 0, 0.525, 2.15, 0.004);
-    // upper body: slim pillars, sill and roof rails around big flat windows
+  // Otter: open tube-frame swamp buggy on four balloon tyres, boat-shaped hull, rear engine
+  function otter(B, ctx, sp) {
+    // boat hull between the wheels
+    B.panel('paint', [[1.62, -0.1], [1.92, 0.28], [1.86, 0.46], [1.2, 0.5], [-1.45, 0.5], [-1.78, 0.44], [-1.8, -0.1]], -0.1, null, 1.0, 0.06);
+    B.rbox('paint2', 0.96, 0.05, 1.5, 0, 0.5, -0.65, 0.02);
+    B.rbox('frame', 0.9, 0.06, 3.3, 0, -0.12, 0, 0.02);
     B.sym((s) => {
-      const x = s * 0.845;
-      B.rbox('paint', 0.07, 0.08, 3.4, x, 0.64, -0.57, 0.015);
-      B.rbox('paint', 0.07, 0.08, 3.42, x, 1.26, -0.58, 0.015);
-      for (const z of [0.1, -0.95, -2.2]) B.rbox('paint', 0.075, 0.62, 0.1, x, 0.95, z, 0.015);
-      for (const [z0, z1] of [[1.03, 0.16], [0.04, -0.89], [-1.01, -2.14]]) {
-        B.rbox('glass', 0.012, 0.56, z0 - z1, x, 0.95, (z0 + z1) / 2, 0.01);
-        B.rbox('trim', 0.02, 0.025, z0 - z1, s * 0.85, 0.675, (z0 + z1) / 2, 0.005);
+      // full-width mudguards over the balloon tyres, braced to the hull
+      for (const z of [1.15, -1.15]) {
+        B.flare('trim', z, -0.05, 0.63, s * 0.85, 0.68, 0.045);
+        B.strut('frame', [s * 0.5, 0.42, z + 0.42], [s * 0.72, 0.5, z + 0.36], 0.022);
+        B.strut('frame', [s * 0.5, 0.42, z - 0.42], [s * 0.72, 0.5, z - 0.36], 0.022);
       }
-      // windscreen frame (near upright), and alpine lights in the roof edge
-      B.bar('trim', [s * 0.8, 0.58, 1.15], [s * 0.82, 1.3, 1.04], 0.07, 0.07);
-      for (const z of [-0.55, -1.0, -1.45, -1.9]) B.rbox('trim', 0.015, 0.07, 0.34, s * 0.82, 1.335, z, 0.01);
-      // door seams, external hinges, handles
-      for (const z of [1.08, 0.1, -0.95]) B.box('trim', 0.01, 0.78, 0.012, s * 0.892, 0.2, z);
-      for (const y of [0.1, 0.42]) B.rbox('trim', 0.05, 0.08, 0.06, s * 0.9, y, 1.04, 0.01);
-      for (const z of [0.25, -0.8]) B.rbox('chrome', 0.03, 0.03, 0.13, s * 0.9, 0.48, z, 0.01);
-      // mirrors on stalks from the front doors
-      B.strut('trim', [s * 0.88, 0.62, 1.0], [s * 1.04, 0.82, 1.02], 0.016);
-      B.rbox('trim', 0.05, 0.22, 0.16, s * 1.07, 0.86, 1.02, 0.025);
-      // big square-edged arches and rock sliders
-      B.flare('trim', 1.4, -0.1, 0.62, s * 0.92, 0.17, 0.13);
-      B.flare('trim', -1.4, -0.1, 0.62, s * 0.92, 0.17, 0.13);
-      B.rbox('frame', 0.12, 0.09, 1.6, s * 0.96, -0.23, -0.02, 0.02);
-      for (const z of [-0.6, 0.0, 0.6]) B.rbox('frame', 0.12, 0.08, 0.05, s * 0.88, -0.23, z, 0.01);
-      // front: round lamps in square black bezels, indicators above
-      B.rbox('trim', 0.3, 0.3, 0.05, s * 0.66, 0.27, 2.2, 0.03);
-      B.cyl('chrome', 0.118, 0.03, s * 0.66, 0.27, 2.222, 'z', 22);
-      B.cyl('lens', 0.1, 0.03, s * 0.66, 0.27, 2.232, 'z', 22);
-      B.cyl('amber', 0.034, 0.02, s * 0.8, 0.44, 2.2, 'z', 12);
-      B.cyl('lens', 0.034, 0.02, s * 0.52, 0.44, 2.2, 'z', 12);
-      // rear: small vertical lamp clusters, mud flaps
-      B.rbox('trim', 0.12, 0.36, 0.05, s * 0.78, 0.1, -2.29, 0.02);
-      B.cyl('tail', 0.042, 0.02, s * 0.78, 0.22, -2.32, 'z', 12);
-      B.cyl('amber', 0.042, 0.02, s * 0.78, 0.1, -2.32, 'z', 12);
-      B.cyl('lens', 0.036, 0.02, s * 0.78, -0.01, -2.32, 'z', 12);
-      B.rbox('trim', 0.34, 0.38, 0.02, s * 0.72, -0.35, -2.06, 0.01);
-      B.rbox('trim', 0.3, 0.2, 0.02, s * 0.72, -0.38, 0.78, 0.01);
-      // red recovery shackles
-      B.at('tail', new THREE.TorusGeometry(0.05, 0.018, 6, 12), s * 0.62, -0.1, 2.49, 0, Math.PI / 2, 0);
+      // roll cage: front and main hoops, roof rails, braces to bow and stern
+      B.tube('frame', [[s * 0.48, 0.5, 0.78], [s * 0.54, 1.05, 0.62], [s * 0.5, 1.38, 0.5], [0, 1.4, 0.5]], 0.03, 10);
+      B.tube('frame', [[s * 0.48, 0.5, -0.68], [s * 0.56, 1.1, -0.72], [s * 0.52, 1.45, -0.74], [0, 1.47, -0.74]], 0.032, 10);
+      B.strut('frame', [s * 0.52, 1.4, 0.5], [s * 0.52, 1.45, -0.74], 0.028);
+      B.strut('frame', [s * 0.52, 1.45, -0.74], [s * 0.4, 0.52, -1.52], 0.026);
+      B.strut('frame', [s * 0.52, 1.38, 0.5], [s * 0.3, 0.52, 1.6], 0.024);
+      B.strut('frame', [s * 0.48, 0.52, 0.78], [s * 0.48, 0.52, -0.68], 0.026);
+      // lamps in the bow and on the stern
+      B.cyl('trim', 0.085, 0.08, s * 0.3, 0.38, 1.86, 'z', 14);
+      B.cyl('lens', 0.07, 0.03, s * 0.3, 0.38, 1.9, 'z', 14);
+      B.rbox('tail', 0.12, 0.08, 0.03, s * 0.34, 0.34, -1.81, 0.01);
+      seat(B, s * 0.28, 0.42, 0.1, 0.85);
     });
-    // windscreen and roof
-    B.rbox('trim', 1.66, 0.06, 0.07, 0, 0.6, 1.15, 0.01);
-    B.rbox('trim', 1.66, 0.06, 0.07, 0, 1.3, 1.04, 0.01);
-    B.bar('glass', [0, 0.63, 1.14], [0, 1.27, 1.045], 1.52, 0.012);
-    B.rbox('paint2', 1.74, 0.08, 3.38, 0, 1.335, -0.6, 0.03);
-    B.rbox('paint2', 1.6, 0.04, 3.2, 0, 1.39, -0.62, 0.03);
-    // rear face: pillars around the door window
-    B.rbox('paint', 1.7, 0.07, 0.06, 0, 1.26, -2.25, 0.01);
-    B.rbox('paint', 1.7, 0.08, 0.06, 0, 0.64, -2.25, 0.01);
-    B.rbox('glass', 1.5, 0.55, 0.012, 0, 0.95, -2.255, 0.01);
-    B.rbox('paint', 0.07, 0.6, 0.06, 0.12, 0.95, -2.25, 0.01);
-    B.rbox('chrome', 0.03, 0.03, 0.12, 0.05, 0.4, -2.29, 0.01);
-    // front panel, grille, bumper with winch and plate, alloy skid plate
-    B.rbox(face, 1.74, 0.52, 0.04, 0, 0.23, 2.19, 0.012);
-    B.rbox('trim', 0.86, 0.36, 0.05, 0, 0.27, 2.205, 0.015);
-    for (let i = 0; i < 4; i++) B.box('frame', 0.8, 0.028, 0.02, 0, 0.15 + i * 0.085, 2.235);
-    B.rbox('frame', 1.88, 0.24, 0.28, 0, -0.09, 2.33, 0.035);
-    B.rbox('frame', 0.64, 0.22, 0.24, 0, -0.05, 2.43, 0.03);
-    B.rbox('chrome', 1.3, 0.025, 0.78, 0, -0.33, 2.0, 0.01, -0.28);
-    B.rbox('frame', 1.62, 0.18, 0.18, 0, -0.17, -2.36, 0.03);
-    B.rbox('frame', 0.12, 0.1, 0.2, 0, -0.2, -2.48, 0.02);
-    // interior
-    seat(B, 0.4, 0.28, 0.45);
-    seat(B, -0.4, 0.28, 0.45);
-    B.rbox('seat', 1.5, 0.48, 0.45, 0, 0.42, -0.5, 0.06);
-    driver(B, 0.4, 0.33, 0.5);
-    B.rbox('trim', 1.58, 0.2, 0.3, 0, 0.6, 0.98, 0.04);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.4, 0.8, 0.8, -1.1, 0.19);
-    ctx.wipers = [0.5, 0.0, -0.5].map((x) => wiper(ctx.body, ctx.mats, x, 0.64, 1.14, -0.15, 0.38));
-    // underside: chassis rails, axles, exhaust out the side
-    B.sym((s) => B.rbox('frame', 0.1, 0.16, 4.3, s * 0.42, -0.24, 0, 0.02));
-    B.tube('chrome', [[0.3, -0.28, 0.9], [0.5, -0.3, -0.5], [0.6, -0.28, -1.9], [0.72, -0.26, -2.2]], 0.035, 16);
-    if (L === 0) {
-      // external roll cage: A-pillar tubes off the wings, roof rails, B and C hoops, rear legs
-      B.sym((s) => {
-        B.tube('frame', [[s * 0.8, 0.52, 1.95], [s * 0.84, 0.9, 1.4], [s * 0.85, 1.45, 1.06]], 0.032, 12);
-        B.strut('frame', [s * 0.85, 1.47, 1.06], [s * 0.86, 1.47, -2.22], 0.032);
-        B.strut('frame', [s * 0.86, 1.47, 0.08], [s * 0.93, 0.62, 0.08], 0.03);
-        B.strut('frame', [s * 0.86, 1.47, -1.0], [s * 0.93, 0.62, -1.0], 0.03);
-        B.tube('frame', [[s * 0.86, 1.47, -2.22], [s * 0.88, 1.2, -2.32], [s * 0.86, -0.1, -2.36]], 0.032, 10);
-        B.strut('frame', [s * 0.93, 0.62, 0.08], [s * 0.93, 0.62, -1.0], 0.028);
-        B.rbox('trim', 0.28, 0.015, 0.78, s * 0.66, 0.508, 1.72, 0.005);
-      });
-      for (const z of [1.06, 0.08, -1.0, -2.22]) B.strut('frame', [0.86, 1.47, z], [-0.86, 1.47, z], 0.03);
-      B.strut('frame', [0.86, 1.47, 0.08], [-0.86, 1.47, -1.0], 0.026);
-      // light bar on the front hoop, driving lamps on the bumper
-      B.rbox('trim', 1.36, 0.1, 0.1, 0, 1.55, 1.08, 0.03);
-      for (const x of [-0.5, -0.25, 0, 0.25, 0.5]) B.rbox('lens', 0.18, 0.06, 0.02, x, 1.55, 1.135, 0.01);
-      B.sym((s) => {
-        B.cyl('frame', 0.1, 0.1, s * 0.48, 0.15, 2.43, 'z', 18);
-        B.cyl('lens', 0.085, 0.02, s * 0.48, 0.15, 2.485, 'z', 18);
-      });
-    } else {
-      // full-length roof rack with four big lamps at the front
-      B.sym((s) => {
-        B.strut('frame', [s * 0.82, 1.54, 1.12], [s * 0.82, 1.54, -2.2], 0.022);
-        B.strut('frame', [s * 0.82, 1.66, 1.12], [s * 0.82, 1.66, -2.2], 0.018);
-        for (let i = 0; i <= 8; i++) {
-          const z = 1.12 - i * 0.415;
-          B.strut('frame', [s * 0.82, 1.42, z], [s * 0.82, 1.66, z], 0.016);
-        }
-        // rear window guards
-        for (const [z0, z1] of [[-1.01, -2.14]]) for (let k = 0; k <= 6; k++) B.strut('frame', [s * 0.86, 0.69, z0 + (z1 - z0) * (k / 6)], [s * 0.86, 1.21, z0 + (z1 - z0) * (k / 6)], 0.006);
-        for (let k = 0; k <= 4; k++) B.strut('frame', [s * 0.86, 0.69 + k * 0.13, -1.01], [s * 0.86, 0.69 + k * 0.13, -2.14], 0.006);
-      });
-      for (let i = 0; i <= 7; i++) B.strut('frame', [0.82, 1.54, 1.12 - i * 0.47], [-0.82, 1.54, 1.12 - i * 0.47], 0.016);
-      for (const x of [-0.6, -0.2, 0.2, 0.6]) {
-        B.cyl('frame', 0.12, 0.1, x, 1.66, 1.16, 'z', 20);
-        B.cyl('chrome', 0.122, 0.02, x, 1.66, 1.21, 'z', 20);
-        B.cyl('lens', 0.1, 0.02, x, 1.66, 1.218, 'z', 20);
-      }
-      for (let k = 0; k <= 8; k++) B.strut('frame', [-0.75 + k * 0.1875, 0.69, -2.28], [-0.75 + k * 0.1875, 1.21, -2.28], 0.006);
-      // ladder up the back
-      for (const x of [-0.45, -0.75]) B.strut('frame', [x, -0.12, -2.3], [x, 1.62, -2.3], 0.02);
-      for (let k = 0; k < 7; k++) B.strut('frame', [-0.45, 0.0 + k * 0.23, -2.3], [-0.75, 0.0 + k * 0.23, -2.3], 0.014);
+    driver(B, 0.28, 0.46, 0.15, 0.85);
+    // dash, light bar, grab bar
+    B.rbox('trim', 0.92, 0.12, 0.22, 0, 0.62, 0.74, 0.04, -0.4);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.28, 0.84, 0.58, -0.9, 0.15);
+    B.rbox('trim', 0.86, 0.09, 0.1, 0, 1.47, 0.52, 0.03);
+    for (const x of [-0.3, -0.1, 0.1, 0.3]) B.cyl('lens', 0.04, 0.03, x, 1.47, 0.58, 'z', 10);
+    // rear engine, tall air intake, exhaust and a jerry can
+    B.rbox('frame', 0.8, 0.46, 0.62, 0, 0.73, -1.25, 0.06);
+    B.rbox('chrome', 0.56, 0.06, 0.44, 0, 0.98, -1.25, 0.02);
+    B.cyl('frame', 0.05, 0.42, 0, 1.0, -1.0, 'y', 10);
+    B.cyl('trim', 0.09, 0.16, 0, 1.22, -1.0, 'y', 12);
+    B.tube('chrome', [[-0.3, 0.72, -1.4], [-0.42, 0.78, -1.55], [-0.42, 0.95, -1.62]], 0.035, 10);
+    B.rbox('green', 0.16, 0.36, 0.26, 0.36, 0.68, -1.62, 0.02);
+    // nose bumper tube and winch
+    B.tube('frame', [[-0.45, 0.1, 1.72], [0, 0.14, 1.86], [0.45, 0.1, 1.72]], 0.032, 12);
+    B.rbox('trim', 0.46, 0.15, 0.16, 0, 0.06, 1.78, 0.03);
+    // independent arms and coil-overs to each hub
+    ctx.arms = [];
+    ctx.shocks = [];
+    for (let i = 0; i < 4; i++) {
+      const sd = i % 2 ? -1 : 1,
+        z = i < 2 ? 1.15 : -1.15;
+      ctx.arms.push({ wi: i, a: [sd * 0.45, 0.25, z + 0.22], off: [-sd * 0.22, 0.05, 0] }, { wi: i, a: [sd * 0.45, -0.04, z - 0.22], off: [-sd * 0.22, -0.06, 0] });
+      ctx.shocks.push({ wi: i, a: [sd * 0.42, 0.78, z + (z > 0 ? -0.1 : 0.1)], off: [-sd * 0.2, 0.1, 0] });
     }
-    ctx.spare = { r: sp.wheelR * 0.98, w: sp.wheelW, x: 0.28, y: 0.55, z: -2.46, rx: Math.PI / 2 };
-    ctx.snorkel = [[-0.9, 0.32, 1.78], [-0.92, 0.55, 1.3], [-0.87, 1.15, 1.1], [-0.85, 1.48, 1.05]];
-    ctx.drumAt = [0, -0.02, 2.56];
-    ctx.decal = { x: 0.892, y: 0.3, z: 0.38, w: 0.58 };
-    ctx.plates = [{ x: 0, y: -0.09, z: 2.475, w: 0.52, ry: 0 }, { x: -0.3, y: -0.17, z: -2.455, w: 0.46, ry: Math.PI }];
-    ctx.antenna = [0.8, 0.52, 1.95, 1.3];
+    ctx.drumAt = [0, 0.06, 1.8];
+    ctx.decal = { x: 0.505, y: 0.24, z: -0.3, w: 0.62 };
+    ctx.plates = [{ x: 0, y: 0.18, z: -1.81, w: 0.36, ry: Math.PI }];
+    ctx.antenna = [-0.52, 1.46, -0.74, 1.2];
+  }
+
+  // Hare: short soft-top utility 4x4 with flat fenders, a slatted grille and a canvas tilt
+  function hare(B, ctx, sp) {
+    // tub behind the firewall, with the rear arches cut out
+    B.panel('paint', [[0.78, -0.15], [0.78, 0.6], [-1.92, 0.6], [-1.95, 0.52], [-1.95, -0.15]], -0.15, [{ z: -1.15, r: 0.5, lift: 0.1 }], 1.32, 0.03);
+    // engine bay and bonnet, grille panel
+    B.rbox('paint', 1.12, 0.46, 1.22, 0, 0.26, 1.38, 0.04);
+    B.rbox('paint', 1.06, 0.04, 1.1, 0, 0.505, 1.36, 0.02);
+    B.rbox('paint', 1.2, 0.54, 0.06, 0, 0.23, 1.98, 0.02);
+    B.rbox('trim', 0.62, 0.36, 0.04, 0, 0.24, 2.01, 0.02);
+    for (let i = 0; i < 4; i++) B.box('chrome', 0.58, 0.03, 0.02, 0, 0.12 + i * 0.08, 2.035);
+    B.sym((s) => {
+      // flat fenders: top plate and a sloped nose plate
+      B.rbox('paint', 0.3, 0.035, 1.3, s * 0.74, 0.47, 1.36, 0.01);
+      B.rbox('paint', 0.3, 0.04, 0.36, s * 0.74, 0.32, 2.1, 0.01, 0.95);
+      B.rbox('paint', 0.3, 0.035, 0.8, s * 0.72, 0.56, -1.15, 0.01);
+      // round lamps set in the grille panel, small side lights
+      B.cyl('chrome', 0.095, 0.03, s * 0.42, 0.32, 2.015, 'z', 18);
+      B.cyl('lens', 0.08, 0.03, s * 0.42, 0.32, 2.025, 'z', 18);
+      B.cyl('amber', 0.03, 0.03, s * 0.74, 0.43, 2.06, 'z', 10);
+      // windscreen frame (near upright), mirror on the hinge
+      B.bar('paint', [s * 0.63, 0.6, 0.74], [s * 0.63, 1.18, 0.68], 0.06, 0.06);
+      B.strut('trim', [s * 0.66, 0.95, 0.72], [s * 0.82, 1.0, 0.74], 0.015);
+      B.rbox('trim', 0.04, 0.16, 0.12, s * 0.84, 1.0, 0.74, 0.02);
+      // canvas sides with clear windows
+      B.rbox('canvas', 0.025, 0.74, 2.52, s * 0.665, 0.98, -0.6, 0.01);
+      B.rbox('glass', 0.012, 0.36, 0.55, s * 0.68, 1.05, -0.25, 0.04);
+      B.rbox('glass', 0.012, 0.36, 0.55, s * 0.68, 1.05, -1.2, 0.04);
+      // rear lamps, bumperettes, grab handles
+      B.cyl('tail', 0.045, 0.02, s * 0.56, 0.32, -1.965, 'z', 12);
+      B.rbox('frame', 0.22, 0.12, 0.12, s * 0.56, -0.05, -2.0, 0.02);
+      B.rbox('frame', 0.12, 0.08, 1.4, s * 0.68, -0.2, 0.05, 0.02);
+    });
+    B.rbox('paint', 1.32, 0.06, 0.06, 0, 1.18, 0.68, 0.01);
+    B.bar('glass', [0, 0.62, 0.735], [0, 1.15, 0.685], 1.18, 0.012);
+    // canvas tilt: roof, the slope down to the windscreen, the rear with its window
+    B.rbox('canvas', 1.36, 0.05, 2.54, 0, 1.36, -0.6, 0.03);
+    B.rbox('canvas', 1.32, 0.2, 0.04, 0, 1.27, 0.67, 0.01);
+    B.rbox('canvas', 1.32, 0.74, 0.025, 0, 0.98, -1.86, 0.01);
+    B.rbox('glass', 0.7, 0.32, 0.012, 0, 1.08, -1.875, 0.04);
+    for (const z of [0.5, -0.6, -1.7]) B.rbox('canvas', 1.38, 0.03, 0.05, 0, 1.39, z, 0.01);
+    // bumper and winch, tailgate spare and jerry can
+    B.rbox('frame', 1.62, 0.16, 0.18, 0, -0.02, 2.1, 0.03);
+    B.rbox('trim', 0.44, 0.15, 0.16, 0, -0.01, 2.18, 0.03);
+    B.rbox('green', 0.16, 0.42, 0.3, -0.52, 0.33, -2.08, 0.03);
+    B.rbox('frame', 0.2, 0.05, 0.34, -0.52, 0.1, -2.08, 0.01);
+    // interior
+    seat(B, 0.36, 0.28, -0.15);
+    seat(B, -0.36, 0.28, -0.15);
+    B.rbox('seat', 1.2, 0.42, 0.42, 0, 0.36, -1.15, 0.05);
+    driver(B, 0.36, 0.32, -0.1);
+    B.rbox('trim', 1.2, 0.18, 0.26, 0, 0.58, 0.6, 0.04);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.36, 0.8, 0.46, -1.0, 0.17);
+    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.32, 0.62, 0.745, -0.1, 0.36), wiper(ctx.body, ctx.mats, -0.28, 0.62, 0.745, -0.1, 0.36)];
+    B.sym((s) => B.rbox('frame', 0.1, 0.14, 3.6, s * 0.38, -0.2, 0, 0.02));
+    B.tube('chrome', [[-0.25, -0.24, 0.8], [-0.45, -0.26, -0.6], [-0.6, -0.25, -1.95]], 0.03, 12);
+    ctx.spare = { r: sp.wheelR * 0.96, w: sp.wheelW, x: 0.3, y: 0.32, z: -2.12, rx: Math.PI / 2 };
+    ctx.snorkel = [[-0.74, 0.47, 1.3], [-0.77, 0.56, 0.95], [-0.72, 1.05, 0.75], [-0.7, 1.4, 0.7]];
+    ctx.drumAt = [0, -0.01, 2.2];
+    ctx.decal = { x: 0.662, y: 0.3, z: -0.7, w: 0.6 };
+    ctx.plates = [{ x: 0, y: -0.02, z: 2.195, w: 0.4, ry: 0 }, { x: -0.1, y: 0.05, z: -1.96, w: 0.38, ry: Math.PI }];
+    ctx.antenna = [-0.6, 0.6, -1.78, 1.4];
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
-  function wolf(B, ctx, sp) {
-    const fa = { z: 1.7, r: 0.6, lift: 0.1 },
-      ra = { z: -1.55, r: 0.6, lift: 0.1 };
-    // cab and nose
-    B.panel('paint', [[2.62, -0.12], [2.67, 0.34], [2.62, 0.66], [2.5, 0.8], [1.0, 0.88], [0.86, 0.93], [-0.58, 0.95], [-0.58, -0.12]], -0.12, [fa], 1.9, 0.06);
-    // bed sides with an arch
+  // Badger: 4x4 cargo truck — short bonnet, rounded wings, a cab and a dropside bed with tilt hoops
+  function badger(B, ctx, sp) {
+    B.sym((s) => B.rbox('frame', 0.14, 0.24, 6.1, s * 0.45, -0.12, -0.1, 0.02));
+    // bonnet and grille
+    B.panel('paint', [[3.15, 0.0], [3.2, 0.95], [3.12, 1.24], [1.5, 1.32], [1.5, 0.0]], 0.0, null, 1.24, 0.06);
+    B.rbox('trim', 0.96, 0.84, 0.05, 0, 0.56, 3.2, 0.03);
+    for (let i = -4; i <= 4; i++) B.box('chrome', 0.035, 0.72, 0.02, i * 0.1, 0.56, 3.225);
     B.sym((s) => {
-      B.ext('paint', sideShape([[-0.66, -0.08], [-0.66, 0.97], [-2.66, 0.97], [-2.66, -0.08]], -0.08, [ra]), 0.07, s * 0.915, 0.02, 10);
-      const x = s * 0.9;
-      B.bar('paint', [x, 0.92, 0.86], [x, 1.53, 0.42], 0.07, 0.09);
-      B.bar('paint', [x, 0.94, -0.54], [x, 1.54, -0.5], 0.07, 0.14);
-      B.ext('glass', sideShape([[0.8, 0.98], [0.42, 1.48], [-0.47, 1.48]], 0.98), 0.012, s * 0.905, 0, 2);
-      B.box('trim', 0.012, 0.92, 0.012, s * 0.955, 0.42, 0.84);
-      B.box('trim', 0.012, 0.92, 0.012, s * 0.955, 0.42, -0.52);
-      B.rbox('chrome', 0.03, 0.035, 0.18, s * 0.965, 0.72, -0.3, 0.012);
-      B.strut('trim', [s * 0.92, 0.98, 0.8], [s * 1.06, 1.05, 0.86], 0.02);
-      B.rbox('trim', 0.05, 0.22, 0.15, s * 1.08, 1.06, 0.86, 0.025);
-      B.rbox('frame', 0.16, 0.06, 1.6, s * 0.96, -0.18, 0.05, 0.02);
-      B.flare('trim', 1.7, -0.03, 0.6, s * 0.94, 0.14);
-      B.flare('trim', -1.55, -0.03, 0.6, s * 0.94, 0.14);
-      B.rbox('trim', 0.05, 0.03, 1.95, s * 0.93, 0.99, -1.65, 0.01);
-      // lights
-      B.rbox('trim', 0.32, 0.2, 0.06, s * 0.66, 0.52, 2.64, 0.03);
-      B.rbox('lens', 0.26, 0.14, 0.03, s * 0.66, 0.52, 2.67, 0.02);
-      B.rbox('amber', 0.1, 0.06, 0.03, s * 0.86, 0.3, 2.66, 0.01);
-      B.rbox('tail', 0.08, 0.32, 0.05, s * 0.89, 0.62, -2.68, 0.02);
-      B.at('trim', new THREE.TorusGeometry(0.05, 0.016, 5, 10), s * 0.6, -0.1, 2.85, 0, Math.PI / 2, 0);
+      // rounded wings over the front wheels, headlamps on the wing fronts
+      B.ext('paint', sideShape([[3.05, -0.21], [3.0, 0.5], [2.72, 0.78], [1.62, 0.8], [1.5, 0.5], [1.5, -0.21]], -0.21, [{ z: 2.0, r: 0.67, lift: 0 }]), 0.46, s * 0.88, 0.03, 12);
+      B.flare('trim', 2.0, -0.21, 0.67, s * 1.11, 0.06, 0.05);
+      B.cyl('trim', 0.13, 0.1, s * 0.86, 0.62, 3.0, 'z', 16);
+      B.cyl('lens', 0.11, 0.03, s * 0.86, 0.62, 3.055, 'z', 16);
+      B.rbox('amber', 0.1, 0.06, 0.03, s * 1.0, 0.66, 2.86, 0.01);
+      // cab greenhouse, door seams, mirrors on arms, steps
+      B.bar('paint', [s * 1.05, 1.45, 1.42], [s * 1.05, 2.25, 1.28], 0.08, 0.09);
+      B.bar('paint', [s * 1.05, 1.45, 0.05], [s * 1.05, 2.28, 0.06], 0.08, 0.12);
+      B.ext('glass', sideShape([[1.36, 1.5], [1.25, 2.2], [0.14, 2.2], [0.14, 1.5]], 1.5), 0.012, s * 1.05, 0, 2);
+      B.box('trim', 0.012, 1.3, 0.012, s * 1.105, 0.8, 0.08);
+      B.rbox('chrome', 0.03, 0.04, 0.18, s * 1.11, 1.25, 0.35, 0.01);
+      B.strut('frame', [s * 1.08, 1.7, 1.35], [s * 1.36, 1.8, 1.38], 0.02);
+      B.rbox('trim', 0.06, 0.36, 0.18, s * 1.38, 1.72, 1.38, 0.03);
+      for (let i = 0; i < 2; i++) B.rbox('frame', 0.26, 0.035, 0.4, s * 1.05, -0.12 + i * 0.32, 0.75, 0.01);
+      // bed sides, rear mud flaps, tail lamps
+      B.rbox('paint2', 0.05, 0.55, 2.95, s * 1.04, 0.88, -1.65, 0.01);
+      for (const z of [-0.6, -1.65, -2.7]) B.rbox('paint2', 0.07, 0.55, 0.06, s * 1.065, 0.88, z, 0.01);
+      B.rbox('trim', 0.5, 0.5, 0.02, s * 0.95, -0.2, -2.38, 0.01);
+      B.rbox('tail', 0.16, 0.12, 0.04, s * 0.95, 0.4, -3.15, 0.02);
+      // tilt hoops
+      for (const z of [-0.45, -1.65, -2.85]) B.tube('frame', [[s * 1.03, 1.12, z], [s * 0.98, 2.22, z], [0, 2.32, z]], 0.025, 8);
     });
-    B.rbox('paint2', 1.86, 0.08, 1.12, 0, 1.55, -0.06, 0.035);
-    B.bar('glass', [0, 0.93, 0.85], [0, 1.5, 0.43], 1.7, 0.015);
-    B.rbox('glass', 1.4, 0.42, 0.015, 0, 1.22, -0.59, 0.01);
-    // bed floor, front wall, tailgate
-    B.rbox('trim', 1.78, 0.06, 2.0, 0, 0.59, -1.65, 0.01);
-    for (let i = -3; i <= 3; i++) B.box('frame', 0.04, 0.025, 1.96, i * 0.24, 0.63, -1.65);
-    B.rbox('paint', 1.84, 0.42, 0.06, 0, 0.78, -0.66, 0.02);
-    B.rbox('paint', 1.84, 0.42, 0.06, 0, 0.78, -2.66, 0.02);
-    B.rbox('chrome', 0.3, 0.05, 0.02, 0, 0.9, -2.7, 0.01);
-    // roll bar with lights behind the cab
-    B.tube('frame', [[0.86, 0.98, -0.7], [0.82, 1.62, -0.72], [-0.82, 1.62, -0.72], [-0.86, 0.98, -0.7]], 0.035, 24);
-    B.rbox('trim', 1.1, 0.1, 0.1, 0, 1.68, -0.72, 0.03);
-    for (const x of [-0.36, 0, 0.36]) B.cyl('lens', 0.045, 0.03, x, 1.68, -0.66, 'z', 10);
-    // nose: grille slats, bumper, winch
-    B.rbox('trim', 1.24, 0.34, 0.06, 0, 0.52, 2.64, 0.03);
-    for (let i = 0; i < 4; i++) B.box('chrome', 1.2, 0.035, 0.03, 0, 0.4 + i * 0.08, 2.67);
-    B.rbox('frame', 1.98, 0.24, 0.26, 0, 0.0, 2.72, 0.06);
-    B.rbox('frame', 1.9, 0.2, 0.2, 0, 0.02, -2.74, 0.05);
-    B.box('chrome', 0.02, 0.05, 0.6, 0.3, 0.91, 1.7);
-    B.box('chrome', 0.02, 0.05, 0.6, -0.3, 0.91, 1.7);
+    // cab lower body, roof, windscreen and rear window
+    B.panel('paint', [[1.5, 0.05], [1.5, 1.38], [1.42, 1.45], [0.02, 1.45], [0.0, 0.05]], 0.05, null, 2.2, 0.06);
+    B.rbox('paint', 2.22, 0.1, 1.44, 0, 2.3, 0.72, 0.05);
+    B.bar('glass', [0, 1.5, 1.42], [0, 2.22, 1.29], 2.0, 0.015);
+    B.rbox('glass', 1.6, 0.5, 0.012, 0, 1.88, 0.02, 0.01);
+    B.rbox('trim', 2.1, 0.06, 0.3, 0, 2.27, 1.45, 0.02, 0.15);
+    // bed floor, headboard, tailgate; rolled canvas at the front
+    B.rbox('wood', 2.06, 0.08, 2.95, 0, 0.56, -1.65, 0.015);
+    B.sym((s) => B.rbox('frame', 0.14, 0.5, 2.95, s * 0.45, 0.27, -1.65, 0.02));
+    B.rbox('paint2', 2.14, 0.8, 0.06, 0, 0.98, -0.18, 0.02);
+    B.rbox('paint2', 2.14, 0.55, 0.05, 0, 0.88, -3.13, 0.01);
+    B.cyl('canvas', 0.12, 2.0, 0, 2.24, -0.4, 'x', 12);
+    // bumper, winch, tow hooks
+    B.rbox('frame', 2.2, 0.26, 0.26, 0, -0.12, 3.28, 0.04);
+    B.rbox('trim', 0.6, 0.2, 0.22, 0, -0.08, 3.36, 0.03);
+    B.sym((s) => B.at('tail', new THREE.TorusGeometry(0.06, 0.02, 6, 12), s * 0.7, -0.14, 3.42, 0, Math.PI / 2, 0));
+    // stack behind the cab, fuel tank, battery box, spare under the bed
+    B.cyl('frame', 0.07, 2.2, 0.9, 1.28, -0.11, 'y', 10);
+    B.cyl('chrome', 0.09, 0.6, 0.9, 1.0, -0.11, 'y', 12);
+    B.cyl('frame', 0.22, 0.85, -0.78, -0.12, 0.72, 'z', 16);
+    B.rbox('frame', 0.4, 0.36, 0.5, 0.78, -0.1, 0.7, 0.03);
     // interior
-    seat(B, 0.42, 0.62, 0.0);
-    seat(B, -0.42, 0.62, 0.0);
-    driver(B, 0.42, 0.67, 0.05);
-    B.rbox('trim', 1.7, 0.16, 0.34, 0, 0.98, 0.68, 0.05);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.42, 1.12, 0.58, -1.05, 0.18);
-    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.18, 0.95, 0.83, -0.64, 0.45), wiper(ctx.body, ctx.mats, -0.48, 0.95, 0.83, -0.64, 0.45)];
-    B.sym((s) => B.rbox('frame', 0.12, 0.18, 5.0, s * 0.5, -0.22, 0, 0.02));
-    B.tube('chrome', [[-0.35, -0.25, 1.0], [-0.55, -0.28, -0.6], [-0.7, -0.27, -2.5], [-0.7, -0.25, -2.72]], 0.04, 16);
-    B.cyl('frame', 0.2, 0.7, 0.55, -0.12, -0.2, 'z', 12);
-    ctx.snorkel = [[1.0, 0.6, 1.95], [1.02, 0.9, 1.0], [0.95, 1.45, 0.5], [0.92, 1.66, 0.42]];
-    ctx.drumAt = [0, 0.0, 2.85];
-    ctx.decal = { x: 0.958, y: 0.5, z: 0.18, w: 0.9 };
-    ctx.antenna = [-0.82, 1.64, -0.72, 1.3];
+    seat(B, 0.45, 0.95, 0.55);
+    seat(B, -0.45, 0.95, 0.55);
+    driver(B, 0.45, 1.0, 0.6);
+    B.rbox('trim', 2.0, 0.2, 0.32, 0, 1.5, 1.22, 0.05);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.45, 1.5, 1.06, -0.95, 0.2);
+    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.28, 1.5, 1.42, -0.18, 0.45), wiper(ctx.body, ctx.mats, -0.52, 1.5, 1.42, -0.18, 0.45)];
+    ctx.spare = { r: sp.wheelR * 0.95, w: sp.wheelW, x: 0, y: 0.12, z: -2.6, rx: 0 };
+    ctx.snorkel = [[-1.02, 1.0, 1.46], [-1.12, 1.45, 1.44], [-1.12, 2.2, 1.32], [-1.1, 2.48, 1.26]];
+    ctx.drumAt = [0, -0.08, 3.38];
+    ctx.decal = { x: 1.105, y: 0.82, z: 0.75, w: 0.82 };
+    ctx.plates = [{ x: 0, y: -0.12, z: 3.415, w: 0.48, ry: 0 }, { x: 0, y: 0.75, z: -3.16, w: 0.46, ry: Math.PI }];
+    ctx.antenna = [-1.0, 2.35, 0.12, 1.4];
+    ctx.beaconAt = [0.7, 2.36, 0.35];
+    ctx.cab = { pivot: [0, 0.05, 0.75], test: (c) => c.y > 0.05 && c.z > -0.06 && c.z < 1.52 };
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
-  function ox(B, ctx, sp) {
-    // narrow engine hood with grille and ballast weights
-    B.panel('paint', [[2.12, 0.25], [2.18, 0.85], [2.1, 1.25], [1.9, 1.38], [0.25, 1.4], [0.1, 1.3], [0.1, 0.25]], 0.25, null, 0.92, 0.07);
-    B.rbox('trim', 0.8, 0.6, 0.05, 0, 0.8, 2.17, 0.04);
-    for (let i = 0; i < 6; i++) B.box('chrome', 0.76, 0.03, 0.03, 0, 0.58 + i * 0.09, 2.19);
-    for (let i = 0; i < 5; i++) B.rbox('frame', 1.1, 0.14, 0.32, 0, 0.12 + i * 0.15, 2.42, 0.03);
-    B.rbox('frame', 0.7, 0.26, 1.9, 0, 0.12, 1.25, 0.04);
-    // cab platform, fenders over the big tyres
-    B.rbox('frame', 1.5, 0.12, 1.7, 0, 0.88, -0.65, 0.03);
+  // Beaver: forestry tractor — equal giant tyres, a glass cab on the frame, dozer blade, rear deck
+  function beaver(B, ctx, sp) {
+    // centre frame and engine hood
+    B.rbox('frame', 1.2, 0.7, 5.1, 0, 0.05, 0, 0.06);
+    B.panel('paint', [[2.55, 0.4], [2.62, 1.18], [2.48, 1.5], [0.72, 1.56], [0.66, 0.4]], 0.4, null, 1.06, 0.06);
+    B.rbox('trim', 0.8, 0.6, 0.05, 0, 0.92, 2.61, 0.03);
+    for (let i = 0; i < 6; i++) B.box('frame', 0.76, 0.035, 0.03, 0, 0.7 + i * 0.09, 2.64);
+    // dozer blade on push arms with rams
+    B.rbox('paint2', 2.5, 0.85, 0.1, 0, 0.12, 3.02, 0.03, -0.12);
+    B.rbox('frame', 2.5, 0.08, 0.14, 0, -0.32, 3.08, 0.02);
     B.sym((s) => {
-      B.flare('paint', -1.0, 0.0, 0.93, s * 0.93, 0.6, 0.06);
-      B.rbox('paint', 0.62, 0.05, 0.8, s * 0.93, 0.98, 0.0, 0.02);
-      // cab posts
-      B.strut('frame', [s * 0.66, 0.94, 0.06], [s * 0.66, 2.55, -0.05], 0.035);
-      B.strut('frame', [s * 0.66, 0.94, -1.42], [s * 0.66, 2.55, -1.38], 0.04);
-      B.ext('glass', sideShape([[0.0, 1.05], [-0.06, 2.48], [-1.36, 2.48]], 1.05), 0.012, s * 0.665, 0, 2);
-      B.rbox('chrome', 0.03, 0.4, 0.03, s * 0.69, 1.65, -0.85, 0.01);
-      // lights on the hood sides and the cab roof
-      B.cyl('trim', 0.09, 0.08, s * 0.38, 1.18, 2.12, 'z', 12);
-      B.cyl('lens', 0.075, 0.03, s * 0.38, 1.18, 2.16, 'z', 12);
-      B.cyl('lens', 0.06, 0.03, s * 0.5, 2.6, 0.12, 'z', 10);
-      B.rbox('tail', 0.1, 0.16, 0.04, s * 1.15, 0.95, -1.42, 0.02);
-      // steps
-      for (let i = 0; i < 2; i++) B.rbox('frame', 0.12, 0.03, 0.34, s * 0.82, 0.3 + i * 0.3, 0.3, 0.01);
-      // hitch arms
-      B.strut('frame', [s * 0.35, 0.35, -1.6], [s * 0.42, 0.1, -2.3], 0.04);
-    });
-    B.rbox('paint2', 1.48, 0.1, 1.72, 0, 2.6, -0.68, 0.05);
-    B.bar('glass', [0, 1.0, 0.08], [0, 2.5, 0.0], 1.25, 0.015);
-    B.bar('glass', [0, 1.0, -1.44], [0, 2.5, -1.4], 1.25, 0.015);
-    // tall exhaust and air pre-cleaner
-    B.cyl('frame', 0.07, 1.3, 0.55, 1.95, 1.3, 'y', 10);
-    B.cyl('chrome', 0.09, 0.4, 0.55, 2.05, 1.3, 'y', 10);
-    B.cyl('frame', 0.07, 0.9, -0.5, 1.8, 1.55, 'y', 10);
-    B.cyl('glass', 0.13, 0.2, -0.5, 2.32, 1.55, 'y', 12);
-    // rear cargo rack
-    B.rbox('frame', 1.4, 0.06, 1.3, 0, 0.9, -2.5, 0.02);
-    B.sym((s) => {
-      B.strut('frame', [s * 0.68, 0.92, -1.86], [s * 0.68, 1.4, -1.86], 0.025);
-      B.strut('frame', [s * 0.68, 0.92, -3.14], [s * 0.68, 1.4, -3.14], 0.025);
-      B.strut('frame', [s * 0.68, 1.4, -1.86], [s * 0.68, 1.4, -3.14], 0.025);
-      B.strut('frame', [s * 0.5, 0.88, -1.5], [s * 0.6, 0.88, -1.86], 0.03);
-    });
-    B.strut('frame', [-0.68, 1.4, -3.14], [0.68, 1.4, -3.14], 0.025);
-    // interior
-    seat(B, 0, 1.0, -0.75, 1.05);
-    driver(B, 0, 1.05, -0.65, 1.05);
-    B.rbox('trim', 0.5, 0.5, 0.2, 0, 1.25, -0.05, 0.05);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0, 1.72, -0.25, -0.55, 0.21);
-    ctx.wipers = [wiper(ctx.body, ctx.mats, 0, 1.05, 0.09, -0.05, 0.6)];
-    ctx.beaconAt = [0.45, 2.66, -1.3];
-    ctx.drumAt = [0, -0.18, 2.25];
-    ctx.decal = { x: 0.475, y: 0.95, z: 1.15, w: 0.8 };
-    ctx.solid = [[2, 3, 0]];
-    ctx.frontBeam = true;
-    ctx.cab = { pivot: [0, 0.92, -0.66], test: (c) => c.y > 0.93 && c.z > -1.55 && c.z < 0.16 && Math.abs(c.x) < 0.75 };
-    ctx.antenna = [-0.6, 2.66, -1.35, 1.2];
-  }
-
-  function bison(B, ctx, sp) {
-    // hood (narrow) and cab (wide) as separate rounded panels
-    B.panel('paint', [[4.0, 0.3], [4.08, 0.85], [3.98, 1.26], [3.86, 1.34], [2.2, 1.42], [2.15, 0.3]], 0.3, null, 1.72, 0.07);
-    B.panel('paint', [[2.18, 0.28], [2.18, 1.42], [2.12, 1.48], [0.32, 1.5], [0.3, 0.28]], 0.28, null, 2.32, 0.06);
-    B.sym((s) => {
-      // front fenders with arch flares
-      B.ext('paint', sideShape([[3.62, 0.25], [3.5, 0.72], [3.2, 0.82], [2.3, 0.82], [2.15, 0.25]], 0.25, [{ z: 2.75, r: 0.72, lift: 0.0 }]), 0.5, s * 1.0, 0.04, 12);
-      B.flare('trim', 2.75, 0.25, 0.72, s * 1.21, 0.1, 0.07);
-      // greenhouse
-      const x = s * 1.12;
-      B.bar('paint', [x, 1.46, 2.1], [x, 2.02, 1.85], 0.08, 0.1);
-      B.bar('paint', [x, 1.48, 0.34], [x, 2.03, 0.34], 0.08, 0.14);
-      B.ext('glass', sideShape([[2.04, 1.52], [1.84, 1.96], [0.44, 1.96], [0.44, 1.52]], 1.52), 0.012, s * 1.125, 0, 2);
-      B.box('trim', 0.012, 1.1, 0.012, s * 1.163, 0.9, 1.0);
-      B.rbox('chrome', 0.03, 0.04, 0.2, s * 1.17, 1.3, 0.7, 0.012);
-      // big mirrors on arms
-      B.strut('frame', [s * 1.15, 1.7, 2.0], [s * 1.42, 1.8, 2.05], 0.02);
-      B.rbox('trim', 0.06, 0.42, 0.2, s * 1.45, 1.7, 2.05, 0.03);
-      // steps and tanks
-      for (let i = 0; i < 2; i++) B.rbox('frame', 0.3, 0.035, 0.45, s * 1.1, 0.12 + i * 0.32, 1.25, 0.012);
-      // bed stakes and rails
-      for (const z of [-0.2, -1.55, -2.85, -4.1]) B.rbox('frame', 0.09, 1.25, 0.09, s * 1.15, 1.18, z, 0.02);
-      B.rbox('frame', 0.07, 0.09, 4.2, s * 1.15, 1.76, -2.15, 0.02);
-      B.rbox('frame', 0.07, 0.09, 4.2, s * 1.15, 1.18, -2.15, 0.02);
-      // tandem fenders, mud flaps, tail lights
-      B.rbox('trim', 0.62, 0.06, 2.5, s * 1.0, 0.43, -1.7, 0.02);
-      B.rbox('trim', 0.55, 0.56, 0.03, s * 1.0, 0.0, -3.28, 0.01);
-      B.rbox('tail', 0.2, 0.14, 0.05, s * 1.0, 0.3, -4.22, 0.02);
-      // lights
-      B.cyl('trim', 0.15, 0.12, s * 0.98, 0.86, 3.35, 'z', 16);
-      B.cyl('lens', 0.125, 0.04, s * 0.98, 0.86, 3.42, 'z', 16);
-      B.rbox('amber', 0.14, 0.07, 0.04, s * 1.18, 0.7, 3.18, 0.01);
-      B.at('trim', new THREE.TorusGeometry(0.07, 0.02, 5, 10), s * 0.7, -0.05, 4.2, 0, Math.PI / 2, 0);
-      // frame rails
-      B.rbox('frame', 0.18, 0.28, 7.9, s * 0.48, -0.05, -0.05, 0.02);
-    });
-    B.rbox('paint2', 2.34, 0.1, 1.9, 0, 2.05, 1.22, 0.05);
-    B.bar('glass', [0, 1.5, 2.13], [0, 1.98, 1.88], 2.1, 0.015);
-    B.rbox('glass', 1.6, 0.4, 0.015, 0, 1.75, 0.3, 0.01);
-    // grille, bumper
-    B.rbox('trim', 1.4, 0.78, 0.06, 0, 0.82, 4.04, 0.03);
-    for (let i = 0; i < 6; i++) B.box('chrome', 1.36, 0.04, 0.03, 0, 0.5 + i * 0.12, 4.07);
-    B.rbox('frame', 2.45, 0.34, 0.3, 0, 0.0, 4.05, 0.06);
-    B.rbox('chrome', 0.5, 0.03, 0.02, 0, 1.3, 3.9, 0.01);
-    // headache rack, spare wheel, bed floor
-    B.rbox('frame', 2.36, 0.08, 0.08, 0, 1.9, -0.12, 0.02);
-    B.rbox('frame', 2.36, 0.08, 0.08, 0, 1.25, -0.12, 0.02);
-    for (let i = -2; i <= 2; i++) B.rbox('frame', 0.06, 0.7, 0.05, i * 0.5, 1.55, -0.12, 0.01);
-    for (let i = 0; i < 7; i++) B.rbox('wood', 0.32, 0.12, 4.25, -1.02 + i * 0.34, 0.49, -2.12, 0.015);
-    B.rbox('frame', 2.4, 0.2, 0.12, 0, 0.42, -4.24, 0.02);
-    // snorkel, exhaust, tanks
-    B.tube('frame', [[-1.2, 0.95, 2.05], [-1.24, 1.5, 2.08], [-1.24, 2.3, 2.05], [-1.24, 2.55, 1.98]], 0.085, 14);
-    B.rbox('frame', 0.24, 0.2, 0.32, -1.24, 2.6, 1.95, 0.05);
-    B.cyl('frame', 0.075, 2.3, 1.05, 1.2, 0.12, 'y', 10);
-    B.cyl('chrome', 0.1, 0.7, 1.05, 1.1, 0.12, 'y', 10);
-    B.tube('frame', [[1.05, 2.3, 0.12], [1.05, 2.42, 0.1], [1.05, 2.48, 0.02]], 0.075, 6);
-    B.cyl('chrome', 0.3, 1.0, 1.05, 0.05, 1.2, 'z', 16);
-    B.rbox('frame', 0.5, 0.5, 0.9, -1.02, 0.1, 1.2, 0.05);
-    // interior
-    seat(B, 0.5, 1.02, 1.2);
-    seat(B, -0.5, 1.02, 1.2);
-    driver(B, 0.5, 1.06, 1.25);
-    B.rbox('trim', 2.1, 0.2, 0.36, 0, 1.6, 1.92, 0.05);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.5, 1.55, 1.72, -0.95, 0.22);
-    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.3, 1.52, 2.1, -0.48, 0.48), wiper(ctx.body, ctx.mats, -0.6, 1.52, 2.1, -0.48, 0.48)];
-    ctx.beaconAt = [0.75, 2.1, 1.0];
-    ctx.spare = { r: sp.wheelR * 0.95, w: sp.wheelW, x: 0, y: 1.25, z: 0.08, rx: Math.PI / 2 };
-    ctx.drumAt = [0, -0.02, 4.22];
-    ctx.decal = { x: 1.168, y: 0.85, z: 1.3, w: 1.0 };
-    ctx.solid = [[0, 1, -0.3], [2, 3, -0.3], [4, 5, -0.3]];
-    ctx.cab = { pivot: [0, 0.3, 1.25], test: (c) => c.y > 0.3 && c.z > 0.25 && c.z < 2.25 };
-    ctx.antenna = [-1.0, 2.1, 0.55, 1.5];
-  }
-
-  function mammoth(B, ctx, sp) {
-    // cab-over: tall rounded cab ahead of the second axle
-    B.panel('paint', [[5.3, 0.45], [5.36, 1.4], [5.3, 1.6], [3.3, 1.62], [3.25, 0.45]], 0.45, null, 2.6, 0.08);
-    B.sym((s) => {
-      B.ext('paint', sideShape([[5.32, 0.1], [5.32, 0.62], [3.3, 0.62], [3.3, 0.1]], 0.1, [{ z: 4.0, r: 0.84, lift: 0.0 }]), 0.42, s * 1.12, 0.05, 12);
-      B.flare('trim', 4.0, 0.1, 0.84, s * 1.34, 0.1, 0.08);
-      B.flare('trim', 2.5, 0.12, 0.84, s * 1.3, 0.12, 0.08);
-      const x = s * 1.25;
-      B.bar('paint', [x, 1.6, 5.3], [x, 2.88, 5.12], 0.1, 0.12);
-      B.bar('paint', [x, 1.62, 3.32], [x, 2.9, 3.32], 0.1, 0.16);
-      B.ext('glass', sideShape([[5.18, 1.66], [5.02, 2.8], [3.44, 2.8], [3.44, 1.66]], 1.66), 0.012, s * 1.255, 0, 2);
-      B.box('trim', 0.012, 1.3, 0.012, s * 1.305, 1.0, 4.3);
-      B.rbox('chrome', 0.03, 0.04, 0.2, s * 1.31, 1.45, 3.75, 0.012);
-      B.strut('frame', [s * 1.28, 2.4, 5.2], [s * 1.58, 2.5, 5.26], 0.022);
-      B.rbox('trim', 0.06, 0.5, 0.22, s * 1.6, 2.35, 5.26, 0.03);
-      for (let i = 0; i < 3; i++) B.rbox('frame', 0.32, 0.035, 0.5, s * 1.22, -0.05 + i * 0.3, 3.0, 0.012);
-      // fuel tanks between the axle groups
-      B.cyl('chrome', 0.34, 1.3, s * 1.05, 0.2, 0.2, 'z', 18);
-      B.rbox('frame', 0.1, 0.5, 0.06, s * 1.05, 0.2, -0.47, 0.01);
-      // bed stakes, rails, fenders, flaps, lights
-      for (let i = 0; i < 5; i++) B.rbox('frame', 0.1, 1.5, 0.1, s * 1.27, 1.55, 0.4 - i * 1.5, 0.02);
-      B.rbox('frame', 0.08, 0.1, 6.3, s * 1.27, 2.28, -2.6, 0.02);
-      B.rbox('frame', 0.08, 0.1, 6.3, s * 1.27, 1.55, -2.6, 0.02);
-      B.rbox('trim', 0.66, 0.06, 2.9, s * 1.1, 0.62, -2.6, 0.02);
-      B.rbox('trim', 0.6, 0.6, 0.03, s * 1.1, 0.25, -4.3, 0.01);
-      B.rbox('tail', 0.22, 0.16, 0.05, s * 1.05, 0.55, -5.82, 0.02);
-      for (const [x2, y2] of [[0.72, 1.0], [0.42, 1.0]]) {
-        B.cyl('trim', 0.14, 0.1, s * x2, y2, 5.33, 'z', 16);
-        B.cyl('lens', 0.11, 0.04, s * x2, y2, 5.39, 'z', 16);
+      B.strut('frame', [s * 0.5, -0.05, 2.3], [s * 0.85, 0.02, 2.96], 0.06);
+      B.strut('chrome', [s * 0.4, 0.55, 2.4], [s * 0.7, 0.4, 2.95], 0.035);
+      // flat fenders over all four wheels
+      for (const z of [1.55, -1.55]) {
+        B.rbox('paint', 0.64, 0.05, 1.75, s * 1.0, 0.72, z, 0.015);
+        B.rbox('paint', 0.64, 0.05, 0.4, s * 1.0, 0.6, z + 0.98, 0.015, 0.7);
+        B.rbox('paint', 0.64, 0.05, 0.4, s * 1.0, 0.6, z - 0.98, 0.015, -0.7);
+        B.strut('frame', [s * 0.6, 0.35, z], [s * 0.9, 0.7, z], 0.03);
       }
-      B.rbox('amber', 0.16, 0.08, 0.04, s * 1.12, 0.78, 5.36, 0.01);
-      B.rbox('frame', 0.2, 0.32, 10.4, s * 0.55, 0.05, -0.2, 0.02);
+      // hood lamps, cab posts, side glass
+      B.rbox('trim', 0.16, 0.14, 0.1, s * 0.44, 1.3, 2.58, 0.02);
+      B.cyl('lens', 0.05, 0.02, s * 0.44, 1.3, 2.635, 'z', 12);
+      B.strut('frame', [s * 0.8, 1.0, 0.55], [s * 0.78, 3.0, 0.55], 0.045);
+      B.strut('frame', [s * 0.8, 1.0, -0.92], [s * 0.78, 3.0, -0.92], 0.045);
+      B.rbox('glass', 0.012, 1.45, 1.38, s * 0.8, 2.2, -0.18, 0.02);
+      B.rbox('paint', 0.03, 0.5, 1.5, s * 0.8, 1.22, -0.18, 0.01);
+      // steps up the side
+      for (let i = 0; i < 3; i++) B.rbox('frame', 0.22, 0.03, 0.4, s * 0.95, 0.15 + i * 0.3, 0.0, 0.01);
+      // work lamps on the roof corners, rear deck rails
+      B.rbox('trim', 0.14, 0.12, 0.14, s * 0.7, 3.12, 0.55, 0.02);
+      B.rbox('trim', 0.14, 0.12, 0.14, s * 0.7, 3.12, -0.92, 0.02);
+      B.strut('frame', [s * 0.92, 1.0, -1.4], [s * 0.92, 1.45, -1.4], 0.025);
+      B.strut('frame', [s * 0.92, 1.0, -2.65], [s * 0.92, 1.45, -2.65], 0.025);
+      B.strut('frame', [s * 0.92, 1.45, -1.4], [s * 0.92, 1.45, -2.65], 0.025);
+      B.rbox('tail', 0.14, 0.1, 0.04, s * 0.8, 0.85, -2.72, 0.02);
     });
-    B.rbox('paint2', 2.62, 0.14, 2.1, 0, 2.95, 4.28, 0.06);
-    B.rbox('paint2', 2.0, 0.28, 0.9, 0, 3.12, 4.0, 0.08);
-    B.bar('glass', [0, 1.64, 5.33], [0, 2.84, 5.13], 2.36, 0.015);
-    B.rbox('glass', 1.9, 0.5, 0.015, 0, 2.3, 3.24, 0.01);
-    // grille band, bumper, roof lights
-    B.rbox('trim', 2.1, 0.42, 0.05, 0, 1.15, 5.38, 0.03);
-    for (let i = 0; i < 4; i++) B.box('chrome', 2.0, 0.04, 0.03, 0, 1.0 + i * 0.1, 5.41);
-    B.rbox('frame', 2.7, 0.36, 0.34, 0, 0.12, 5.42, 0.07);
-    for (const x of [-0.6, -0.2, 0.2, 0.6]) B.cyl('lens', 0.06, 0.04, x, 3.08, 4.47, 'z', 10);
-    // engine doghouse behind the cab, exhaust and air cleaners
-    B.rbox('paint', 1.8, 1.2, 1.7, 0, 1.15, 2.3, 0.1);
-    B.rbox('trim', 1.6, 0.06, 1.4, 0, 1.78, 2.3, 0.02);
-    B.cyl('frame', 0.09, 2.0, 1.32, 1.95, 2.35, 'y', 10);
-    B.cyl('chrome', 0.12, 0.8, 1.32, 1.85, 2.35, 'y', 12);
-    B.tube('frame', [[-1.0, 1.0, 3.2], [-1.3, 1.5, 3.05], [-1.32, 2.7, 2.95], [-1.32, 3.25, 2.9]], 0.1, 16);
-    B.rbox('frame', 0.28, 0.24, 0.36, -1.32, 3.3, 2.86, 0.06);
-    // headache rack and folded knuckle crane
-    B.rbox('frame', 2.5, 0.1, 0.1, 0, 2.3, 0.62, 0.02);
-    for (let i = -3; i <= 3; i++) B.rbox('frame', 0.06, 1.4, 0.05, i * 0.38, 1.6, 0.62, 0.01);
-    B.cyl('paint', 0.2, 1.6, 0.8, 1.6, 1.0, 'y', 12);
-    B.bar('paint', [0.8, 2.35, 1.0], [0.6, 2.7, -1.8], 0.22, 0.2);
-    B.bar('paint', [0.6, 2.7, -1.8], [0.55, 2.0, -2.6], 0.18, 0.16);
-    B.rbox('frame', 0.35, 0.4, 0.35, 0.55, 1.95, -2.65, 0.05);
-    // bed floor and rear beam
-    for (let i = 0; i < 8; i++) B.rbox('wood', 0.3, 0.12, 6.3, -1.08 + i * 0.31, 0.76, -2.6, 0.015);
-    B.rbox('frame', 2.6, 0.24, 0.14, 0, 0.6, -5.85, 0.03);
+    // cab: platform, lower panels, roof, front and rear glass
+    B.rbox('frame', 1.72, 0.1, 1.7, 0, 0.95, -0.18, 0.02);
+    B.rbox('paint', 1.56, 0.5, 0.03, 0, 1.22, 0.56, 0.01);
+    B.rbox('paint', 1.56, 0.5, 0.03, 0, 1.22, -0.92, 0.01);
+    B.rbox('glass', 1.5, 1.45, 0.012, 0, 2.2, 0.56, 0.02);
+    B.rbox('glass', 1.5, 1.45, 0.012, 0, 2.2, -0.92, 0.02);
+    B.rbox('paint2', 1.78, 0.12, 1.78, 0, 3.04, -0.18, 0.05);
+    for (const x of [-0.55, -0.2, 0.2, 0.55]) B.cyl('lens', 0.045, 0.03, x, 3.06, 0.72, 'z', 10);
+    // exhaust stack and air pre-cleaner on the hood
+    B.cyl('frame', 0.075, 1.6, -0.42, 2.32, 1.1, 'y', 10);
+    B.cyl('frame', 0.065, 1.1, 0.42, 2.1, 1.25, 'y', 10);
+    B.cyl('glass', 0.12, 0.22, 0.42, 2.72, 1.25, 'y', 12);
+    // rear deck with the winch drum and fairlead
+    B.rbox('frame', 1.9, 0.1, 1.3, 0, 0.95, -2.05, 0.02);
+    B.cyl('frame', 0.22, 1.0, 0, 0.6, -2.62, 'x', 16);
+    B.rbox('chrome', 0.3, 0.2, 0.1, 0, 0.6, -2.78, 0.03);
     // interior
-    seat(B, 0.6, 1.72, 4.3);
-    seat(B, -0.6, 1.72, 4.3);
-    driver(B, 0.6, 1.77, 4.35);
-    B.rbox('trim', 2.3, 0.22, 0.4, 0, 1.85, 5.05, 0.05);
-    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.6, 2.12, 4.85, -0.85, 0.24);
-    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.35, 1.68, 5.32, -0.15, 0.62), wiper(ctx.body, ctx.mats, -0.75, 1.68, 5.32, -0.15, 0.62)];
-    ctx.beaconAt = [0.95, 3.04, 3.6];
-    ctx.drumAt = [0, 0.1, 5.55];
-    ctx.decal = { x: 1.31, y: 1.05, z: 4.3, w: 1.1 };
-    ctx.solid = [[0, 1, -0.35], [2, 3, -0.35], [4, 5, -0.35], [6, 7, -0.35]];
-    ctx.cab = { pivot: [0, 0.5, 4.3], test: (c) => c.y > 0.4 && c.z > 3.2 && c.z < 5.5 };
-    ctx.antenna = [-1.1, 3.02, 3.5, 1.6];
+    seat(B, 0, 1.08, -0.3, 1.05);
+    driver(B, 0, 1.12, -0.22, 1.05);
+    B.rbox('trim', 0.5, 0.4, 0.22, 0, 1.3, 0.35, 0.05);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0, 1.68, 0.18, -0.6, 0.2);
+    ctx.wipers = [wiper(ctx.body, ctx.mats, 0, 1.5, 0.58, 0, 0.6)];
+    ctx.drumAt = [0, 0.0, 2.78];
+    ctx.beaconAt = [0.55, 3.1, -0.6];
+    ctx.antenna = [-0.65, 3.1, -0.85, 1.3];
+    ctx.decal = { x: 0.535, y: 1.0, z: 1.6, w: 0.75 };
+    ctx.plates = [{ x: 0, y: 0.35, z: -2.73, w: 0.42, ry: Math.PI }];
+    ctx.cab = { pivot: [0, 1.0, -0.18], test: (c) => c.y > 0.98 && c.z > -1.0 && c.z < 0.62 && Math.abs(c.x) < 0.95 };
+    ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
+  // Moose: long-nosed 6x6 timber truck — square bonnet, separate wings with lamp pods,
+  // mesh grille behind a guard, split windscreen, log bunks with stakes
+  function moose(B, ctx, sp) {
+    B.sym((s) => B.rbox('frame', 0.2, 0.3, 8.1, s * 0.5, -0.08, -0.05, 0.02));
+    B.panel('paint', [[4.12, 0.2], [4.15, 1.18], [4.05, 1.3], [2.35, 1.36], [2.3, 0.2]], 0.2, null, 1.5, 0.07);
+    B.rbox('paint', 1.3, 0.035, 1.6, 0, 1.36, 3.2, 0.02);
+    B.rbox('trim', 1.3, 0.9, 0.06, 0, 0.72, 4.17, 0.03);
+    for (let i = -5; i <= 5; i++) B.box('frame', 0.025, 0.82, 0.02, i * 0.11, 0.72, 4.2);
+    for (let j = 0; j < 4; j++) B.box('frame', 1.24, 0.025, 0.02, 0, 0.42 + j * 0.2, 4.205);
+    B.tube('frame', [[-0.7, 0.2, 4.32], [-0.72, 1.25, 4.3], [0.72, 1.25, 4.3], [0.7, 0.2, 4.32]], 0.045, 16);
+    B.strut('frame', [-0.7, 0.75, 4.32], [0.7, 0.75, 4.32], 0.035);
+    B.sym((s) => {
+      // wings with rounded noses and lamp pods
+      B.ext('paint', sideShape([[4.0, -0.27], [3.95, 0.45], [3.75, 0.72], [2.42, 0.75], [2.3, 0.45], [2.3, -0.27]], -0.27, [{ z: 2.9, r: 0.74, lift: 0 }]), 0.5, s * 1.0, 0.04, 12);
+      B.flare('trim', 2.9, -0.27, 0.74, s * 1.22, 0.08, 0.06);
+      B.rbox('trim', 0.3, 0.26, 0.24, s * 0.98, 0.87, 3.8, 0.04);
+      B.cyl('chrome', 0.1, 0.03, s * 0.98, 0.87, 3.925, 'z', 16);
+      B.cyl('lens', 0.085, 0.03, s * 0.98, 0.87, 3.935, 'z', 16);
+      B.rbox('amber', 0.1, 0.07, 0.04, s * 1.24, 0.6, 3.5, 0.01);
+      // cab greenhouse, split screen, doors, steps, mirrors on long arms
+      B.bar('paint', [s * 1.12, 1.45, 2.24], [s * 1.12, 2.3, 2.12], 0.08, 0.1);
+      B.bar('paint', [s * 1.12, 1.47, 0.6], [s * 1.12, 2.32, 0.62], 0.08, 0.14);
+      B.ext('glass', sideShape([[2.18, 1.5], [2.08, 2.26], [0.7, 2.26], [0.7, 1.5]], 1.5), 0.012, s * 1.125, 0, 2);
+      B.bar('glass', [s * 0.52, 1.5, 2.24], [s * 0.52, 2.26, 2.12], 0.95, 0.015);
+      B.box('trim', 0.012, 1.25, 0.012, s * 1.155, 0.85, 0.65);
+      B.rbox('chrome', 0.03, 0.04, 0.2, s * 1.16, 1.3, 0.95, 0.01);
+      B.strut('frame', [s * 1.15, 1.85, 2.2], [s * 1.5, 1.95, 2.25], 0.02);
+      B.rbox('trim', 0.06, 0.44, 0.2, s * 1.52, 1.86, 2.25, 0.03);
+      for (let i = 0; i < 2; i++) B.rbox('frame', 0.3, 0.035, 0.45, s * 1.12, -0.05 + i * 0.32, 1.45, 0.012);
+      // log bunks with stakes, the tandem mudguard and flaps, tail lamps
+      for (const z of [-0.6, -1.65, -2.7, -3.75]) B.rbox('frame', 0.1, 1.3, 0.1, s * 1.15, 1.2, z, 0.02);
+      B.rbox('trim', 0.6, 0.06, 2.6, s * 1.02, 0.47, -1.72, 0.02);
+      B.rbox('trim', 0.55, 0.55, 0.03, s * 1.0, -0.12, -3.2, 0.01);
+      B.rbox('tail', 0.2, 0.14, 0.05, s * 1.0, 0.3, -4.18, 0.02);
+      B.at('tail', new THREE.TorusGeometry(0.07, 0.022, 6, 12), s * 0.72, -0.08, 4.44, 0, Math.PI / 2, 0);
+    });
+    B.box('paint', 0.06, 0.78, 0.04, 0, 1.88, 2.18);
+    // cab lower body, roof with a sun visor, rear window
+    B.panel('paint', [[2.32, 0.2], [2.32, 1.4], [2.25, 1.46], [0.58, 1.48], [0.55, 0.2]], 0.2, null, 2.3, 0.06);
+    B.rbox('paint2', 2.32, 0.12, 1.76, 0, 2.36, 1.38, 0.06);
+    B.rbox('trim', 2.2, 0.04, 0.32, 0, 2.33, 2.34, 0.02, 0.2);
+    B.rbox('glass', 1.5, 0.5, 0.012, 0, 1.95, 0.56, 0.01);
+    // bumper, winch, tanks
+    B.rbox('frame', 2.4, 0.32, 0.3, 0, -0.08, 4.3, 0.05);
+    B.rbox('trim', 0.66, 0.24, 0.24, 0, -0.04, 4.38, 0.03);
+    B.cyl('chrome', 0.28, 1.0, 1.02, -0.1, 1.3, 'z', 18);
+    B.rbox('frame', 0.42, 0.4, 0.6, -1.0, -0.08, 1.3, 0.03);
+    B.cyl('frame', 0.13, 0.7, 0.72, -0.12, -0.4, 'z', 12);
+    // stack behind the cab, headboard rack, bunks and floor
+    B.cyl('frame', 0.08, 2.3, 1.08, 1.4, 0.35, 'y', 10);
+    B.cyl('chrome', 0.1, 0.7, 1.08, 1.15, 0.35, 'y', 12);
+    B.rbox('frame', 2.36, 0.1, 0.1, 0, 2.25, 0.02, 0.02);
+    for (let i = -3; i <= 3; i++) B.rbox('frame', 0.07, 1.62, 0.06, i * 0.37, 1.44, 0.02, 0.01);
+    for (const z of [-0.6, -1.65, -2.7, -3.75]) B.rbox('frame', 2.42, 0.16, 0.22, 0, 0.5, z, 0.02);
+    B.rbox('wood', 2.2, 0.06, 4.3, 0, 0.5, -2.2, 0.015);
+    B.sym((s) => B.rbox('frame', 0.18, 0.4, 4.4, s * 0.5, 0.25, -2.2, 0.02));
+    B.rbox('frame', 2.4, 0.2, 0.12, 0, 0.35, -4.18, 0.02);
+    // interior
+    seat(B, 0.5, 1.02, 1.5);
+    seat(B, -0.5, 1.02, 1.5);
+    driver(B, 0.5, 1.06, 1.55);
+    B.rbox('trim', 2.1, 0.22, 0.34, 0, 1.56, 1.98, 0.05);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.5, 1.55, 1.82, -0.95, 0.22);
+    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.52, 1.52, 2.24, -0.15, 0.5), wiper(ctx.body, ctx.mats, -0.52, 1.52, 2.24, -0.15, 0.5)];
+    ctx.spare = { r: sp.wheelR * 0.95, w: sp.wheelW, x: -0.45, y: 1.2, z: 0.32, rx: Math.PI / 2 };
+    ctx.snorkel = [[-1.22, 0.9, 2.2], [-1.26, 1.4, 2.22], [-1.26, 2.35, 2.1], [-1.22, 2.62, 1.95]];
+    ctx.drumAt = [0, -0.05, 4.38];
+    ctx.beaconAt = [0.75, 2.42, 1.0];
+    ctx.antenna = [-1.0, 2.42, 0.75, 1.5];
+    ctx.decal = { x: 1.155, y: 0.85, z: 1.4, w: 1.0 };
+    ctx.plates = [{ x: 0, y: -0.08, z: 4.455, w: 0.5, ry: 0 }, { x: 0, y: 0.35, z: -4.245, w: 0.48, ry: Math.PI }];
+    ctx.cab = { pivot: [0, 0.2, 1.42], test: (c) => c.y > 0.2 && c.z > 0.5 && c.z < 2.36 };
+    ctx.solid = [[0, 1, -0.3], [2, 3, -0.3], [4, 5, -0.3]];
+  }
+
+  // Bear: long-bonnet 8x8 — massive square bonnet and grille behind a bull bar, wings over both
+  // steering axles, a tall cab, twin stacks, and a full-length staked flatbed
+  function bear(B, ctx, sp) {
+    B.sym((s) => B.rbox('frame', 0.22, 0.34, 11.0, s * 0.55, -0.1, 0.1, 0.02));
+    B.panel('paint', [[5.72, 0.45], [5.75, 1.55], [5.62, 1.7], [3.45, 1.75], [3.4, 0.45]], 0.45, null, 1.86, 0.08);
+    B.rbox('paint', 1.6, 0.04, 2.0, 0, 1.75, 4.5, 0.02);
+    B.rbox('trim', 1.66, 1.0, 0.06, 0, 1.02, 5.77, 0.03);
+    for (let i = 0; i < 6; i++) B.box('chrome', 1.56, 0.05, 0.03, 0, 0.62 + i * 0.16, 5.8);
+    B.tube('frame', [[-0.95, 0.2, 5.95], [-0.95, 1.3, 5.93], [0.95, 1.3, 5.93], [0.95, 0.2, 5.95]], 0.06, 16);
+    B.strut('frame', [-0.95, 0.75, 5.95], [0.95, 0.75, 5.95], 0.05);
+    B.sym((s) => {
+      // wings over both steering axles, lamps
+      B.ext('paint', sideShape([[5.3, -0.33], [5.2, 0.6], [4.9, 0.92], [3.6, 0.95], [3.45, 0.6], [3.45, -0.33]], -0.33, [{ z: 4.3, r: 0.86, lift: 0 }]), 0.52, s * 1.1, 0.04, 12);
+      B.ext('paint', sideShape([[3.4, -0.33], [3.4, 0.86], [2.1, 0.86], [2.1, -0.33]], -0.33, [{ z: 2.8, r: 0.86, lift: 0 }]), 0.48, s * 1.1, 0.03, 12);
+      B.flare('trim', 4.3, -0.33, 0.86, s * 1.35, 0.06, 0.07);
+      B.flare('trim', 2.8, -0.33, 0.86, s * 1.33, 0.06, 0.07);
+      B.rbox('trim', 0.36, 0.26, 0.26, s * 1.12, 1.05, 5.15, 0.04);
+      B.cyl('chrome', 0.11, 0.03, s * 1.12, 1.05, 5.29, 'z', 16);
+      B.cyl('lens', 0.095, 0.03, s * 1.12, 1.05, 5.3, 'z', 16);
+      B.rbox('amber', 0.12, 0.08, 0.04, s * 1.12, 0.78, 5.28, 0.01);
+      // cab greenhouse, doors, steps, mirrors
+      B.bar('paint', [s * 1.24, 1.82, 3.35], [s * 1.24, 2.75, 3.2], 0.1, 0.12);
+      B.bar('paint', [s * 1.24, 1.84, 1.55], [s * 1.24, 2.77, 1.56], 0.1, 0.16);
+      B.ext('glass', sideShape([[3.28, 1.88], [3.15, 2.68], [1.66, 2.68], [1.66, 1.88]], 1.88), 0.012, s * 1.245, 0, 2);
+      B.box('trim', 0.012, 0.95, 0.012, s * 1.265, 1.35, 1.6);
+      B.rbox('chrome', 0.03, 0.04, 0.22, s * 1.27, 1.6, 1.9, 0.01);
+      B.strut('frame', [s * 1.26, 2.3, 3.3], [s * 1.62, 2.4, 3.36], 0.022);
+      B.rbox('trim', 0.07, 0.5, 0.22, s * 1.65, 2.3, 3.36, 0.03);
+      for (let i = 0; i < 3; i++) B.rbox('frame', 0.32, 0.035, 0.46, s * 1.22, -0.1 + i * 0.32, 1.85, 0.012);
+      // twin stacks
+      B.cyl('frame', 0.09, 2.7, s * 1.15, 2.15, 1.4, 'y', 10);
+      B.cyl('chrome', 0.115, 0.9, s * 1.15, 1.9, 1.4, 'y', 12);
+      // tanks between the axle groups, bed stakes, mudguards, flaps, tail lamps
+      B.cyl('chrome', 0.36, 1.5, s * 1.02, 0.12, 0.35, 'z', 18);
+      for (let i = 0; i < 6; i++) B.rbox('frame', 0.1, 1.4, 0.1, s * 1.24, 1.5, 0.4 - i * 1.22, 0.02);
+      B.rbox('frame', 0.08, 0.1, 6.3, s * 1.24, 2.15, -2.65, 0.02);
+      B.rbox('trim', 0.66, 0.06, 3.1, s * 1.1, 0.62, -3.0, 0.02);
+      B.rbox('trim', 0.6, 0.6, 0.03, s * 1.1, -0.15, -4.6, 0.01);
+      B.rbox('tail', 0.22, 0.16, 0.05, s * 1.1, 0.5, -5.9, 0.02);
+      B.at('tail', new THREE.TorusGeometry(0.08, 0.025, 6, 12), s * 0.8, 0.0, 6.02, 0, Math.PI / 2, 0);
+    });
+    B.box('paint', 0.07, 0.86, 0.05, 0, 2.27, 3.3);
+    // cab lower body high over the second axle, roof, windscreen, rear window
+    B.panel('paint', [[3.42, 0.95], [3.42, 1.78], [3.35, 1.84], [1.52, 1.86], [1.5, 0.95]], 0.95, null, 2.5, 0.07);
+    B.rbox('paint2', 2.52, 0.14, 1.9, 0, 2.82, 2.45, 0.07);
+    B.bar('glass', [0, 1.88, 3.36], [0, 2.7, 3.22], 2.3, 0.015);
+    B.rbox('glass', 1.7, 0.56, 0.012, 0, 2.35, 1.5, 0.01);
+    for (const x of [-0.75, -0.25, 0.25, 0.75]) B.cyl('lens', 0.06, 0.04, x, 2.95, 3.3, 'z', 10);
+    B.rbox('trim', 1.9, 0.1, 0.12, 0, 2.95, 3.25, 0.03);
+    // bumper and winch
+    B.rbox('frame', 2.8, 0.4, 0.38, 0, 0.05, 5.84, 0.07);
+    B.rbox('trim', 0.8, 0.3, 0.3, 0, 0.08, 5.95, 0.04);
+    // headboard rack, bed floor and rear beam
+    B.rbox('frame', 2.55, 0.12, 0.12, 0, 2.6, 0.62, 0.02);
+    for (let i = -3; i <= 3; i++) B.rbox('frame', 0.07, 1.8, 0.06, i * 0.4, 1.68, 0.62, 0.01);
+    for (let i = 0; i < 8; i++) B.rbox('wood', 0.3, 0.12, 6.4, -1.08 + i * 0.31, 0.78, -2.65, 0.015);
+    B.sym((s) => B.rbox('frame', 0.2, 0.62, 6.5, s * 0.55, 0.4, -2.65, 0.02));
+    for (let i = 0; i < 6; i++) B.rbox('frame', 2.3, 0.12, 0.14, 0, 0.66, 0.3 - i * 1.22, 0.02);
+    B.rbox('frame', 2.6, 0.26, 0.14, 0, 0.6, -5.92, 0.03);
+    // interior
+    seat(B, 0.55, 1.44, 2.35);
+    seat(B, -0.55, 1.44, 2.35);
+    driver(B, 0.55, 1.48, 2.42);
+    B.rbox('trim', 2.3, 0.24, 0.4, 0, 1.95, 3.05, 0.05);
+    ctx.steer = steeringWheel(ctx.body, ctx.mats, 0.55, 1.98, 2.88, -0.9, 0.24);
+    ctx.wipers = [wiper(ctx.body, ctx.mats, 0.35, 1.9, 3.36, -0.15, 0.6), wiper(ctx.body, ctx.mats, -0.75, 1.9, 3.36, -0.15, 0.6)];
+    ctx.snorkel = [[-1.3, 1.4, 3.3], [-1.37, 1.9, 3.36], [-1.37, 3.0, 3.22], [-1.34, 3.42, 3.0]];
+    ctx.drumAt = [0, 0.02, 5.98];
+    ctx.beaconAt = [0.85, 2.9, 2.0];
+    ctx.antenna = [-1.1, 2.9, 1.65, 1.6];
+    ctx.decal = { x: 1.265, y: 1.3, z: 2.45, w: 1.05 };
+    ctx.plates = [{ x: 0, y: 0.05, z: 6.035, w: 0.52, ry: 0 }, { x: 0, y: 0.6, z: -5.995, w: 0.5, ry: Math.PI }];
+    ctx.cab = { pivot: [0, 0.95, 2.45], test: (c) => c.y > 0.95 && c.z > 1.45 && c.z < 3.45 && Math.abs(c.x) < 1.3 };
+    ctx.solid = [[0, 1, -0.35], [2, 3, -0.35], [4, 5, -0.35], [6, 7, -0.35]];
+  }
+
+  // paint, trim colours and door numbers; trucks with liveries pick one in the garage
   const LOOK = {
-    ferret: { susp: 'coil', paint: 0x8fae2f, paint2: 0x2b2d2a, rim: 0x2d2f2c, cloth: 0x7a3a2a, fn: ferret, num: '03', ink: '#1c1e1a' },
-    marten: {
-      fn: marten, num: '11', tire: 2, susp: 'coil', rim: 0x1d1e1d, frame: 0x1c1d1c,
+    otter: { paint: 0xc9a227, paint2: 0x2f3230, rim: 0x2a2c2a, cloth: 0x6b3d2a, fn: otter, num: '07', ink: '#1c1e1a', tire: 'ball', susp: 'coil' },
+    hare: {
+      fn: hare, num: '14', tire: 1, susp: 'leaf', rim: 0x2b2d2a,
       liv: [
-        { paint: 0xd9621c, paint2: 0xd9621c, ink: '#1c1c1a' },
-        { paint: 0xc9ccca, paint2: 0xeeeeea, ink: '#1c1c1a' },
+        { paint: 0x4e5d3c, paint2: 0x4e5d3c, ink: '#e8e2cc' },
+        { paint: 0xb59b6a, paint2: 0xb59b6a, ink: '#2a261c' },
       ],
     },
-    wolf: { susp: 'coil', paint: 0x3f6f8f, paint2: 0xc9ccc8, rim: 0x8c8f8b, fn: wolf, num: '27', ink: '#eef0ea' },
-    ox: { susp: 'leaf', paint: 0xa8322a, paint2: 0xe4dccb, rim: 0xd8b23a, cloth: 0x4a5a3a, fn: ox, num: '42', ink: '#f2ead8', tire: 'ag' },
-    bison: { susp: 'leaf', paint: 0x5d683b, paint2: 0x4e5832, rim: 0x5c5f58, fn: bison, num: '58', ink: '#e8e2cc' },
-    mammoth: { susp: 'leaf', paint: 0xd9a521, paint2: 0x3a3c38, rim: 0x3a3c38, cloth: 0x5a3a2a, fn: mammoth, num: '86', ink: '#1c1e1a' },
+    badger: { paint: 0x3f5d74, paint2: 0x8e8c85, rim: 0x3a3c38, fn: badger, num: '23', ink: '#eef0ea', tire: 1, susp: 'leaf' },
+    beaver: { paint: 0xd0702a, paint2: 0x3a3a36, rim: 0xc9a227, fn: beaver, num: '31', ink: '#1c1e1a', tire: 'ag', susp: 'rigid' },
+    moose: {
+      fn: moose, num: '58', tire: 2, susp: 'leaf', rim: 0x4a4c47,
+      liv: [
+        { paint: 0x8a3a2a, paint2: 0x7c3529, ink: '#efe6d2' },
+        { paint: 0x55603a, paint2: 0x4c5634, ink: '#e8e2cc' },
+      ],
+    },
+    bear: { paint: 0x2f5c3f, paint2: 0xd9d3c2, rim: 0x3a3c38, cloth: 0x5a3a2a, fn: bear, num: '86', ink: '#efe9d6', tire: 2, susp: 'leaf' },
   };
 
-  // ---------------------------------------------------------------- cargo
   const cargoMats = {};
   function cmat(k) {
     if (cargoMats[k]) return cargoMats[k];
@@ -1250,7 +1206,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
 
   // ---------------------------------------------------------------- model assembly
   DR.buildVehicleModel = function (spec) {
-    let look = LOOK[spec.id] || LOOK.marten;
+    let look = LOOK[spec.id] || LOOK.hare;
     if (look.liv) look = Object.assign({}, look, look.liv[spec.livery || 0] || look.liv[0]);
     const group = new THREE.Group();
     const body = new THREE.Group();

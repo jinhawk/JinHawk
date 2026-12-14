@@ -8,29 +8,29 @@
 
   // Contracts. type: scout (reach a place), deliver (bring cargo), recover (bring a lost truck home)
   DR.CONTRACTS = [
-    { id: 'c_tw', title: 'Eyes on the valley', type: 'scout', to: 'towerW', brief: 'Climb to the West watchtower to map the valley around the sawmill.', reward: [500, 120] },
-    { id: 'c_ts', title: 'South lookout', type: 'scout', to: 'towerS', brief: 'Reach the South watchtower and map the river crossings.', reward: [500, 120] },
-    { id: 'c_supply', title: 'Depot supplies', type: 'deliver', kind: 'crates', n: 2, from: 'garage', to: 'fuel', req: ['c_tw'], brief: 'The fuel depot needs spare parts. Crates are stacked at the garage.', reward: [900, 160] },
-    { id: 'c_saw1', title: 'Restart the sawmill', type: 'deliver', kind: 'logs', n: 4, from: 'logyard', to: 'sawmill', req: ['c_tw'], brief: 'Haul logs from the Log yard to the Sawmill. Only heavy trucks carry logs.', reward: [2600, 450] },
-    { id: 'c_ox', title: 'The old Ox', type: 'recover', veh: 'ox', to: 'garage', req: ['c_ts'], brief: 'A farm tractor was left in the marsh east of the river. Take its wheel and drive it to the garage. It is yours to keep.', reward: [800, 300] },
-    { id: 'c_barrels', title: 'Diesel for the farm', type: 'deliver', kind: 'barrels', n: 2, from: 'fuel', to: 'farm', req: ['c_ts'], brief: 'Birch farm is out of diesel. Bring fuel barrels from the depot.', reward: [1400, 260] },
-    { id: 'c_tm', title: 'Marsh lookout', type: 'scout', to: 'towerM', req: ['c_ts'], brief: 'Map the marsh from its watchtower. The ponds there are deep.', reward: [700, 180] },
-    { id: 'c_relay', title: 'Summit relay', type: 'scout', to: 'relay', req: ['c_tw'], rank: 2, brief: 'Take the switchbacks above the quarry to the radio relay. The view maps half the ridge.', reward: [1500, 400] },
-    { id: 'c_planks', title: 'Planks for the barn', type: 'deliver', kind: 'planks', n: 3, from: 'sawmill', to: 'farm', req: ['c_saw1'], brief: 'The farm is fixing its barn. Fresh planks wait at the sawmill.', reward: [2100, 380] },
-    { id: 'c_ferret', title: 'Lost buggy', type: 'recover', veh: 'ferret', to: 'garage', req: ['c_relay'], brief: 'A scout buggy is parked by the Summit relay. Bring it down to the garage.', reward: [900, 300] },
-    { id: 'c_lumbercr', title: 'Camp provisions', type: 'deliver', kind: 'crates', n: 3, from: 'farm', to: 'lumber', req: ['c_planks'], brief: 'The lumber camp is short on food. Take crates from the farm.', reward: [1800, 320] },
-    { id: 'c_fuelup', title: 'Fuel to the summit', type: 'deliver', kind: 'barrels', n: 2, from: 'fuel', to: 'relay', req: ['c_relay'], rank: 3, brief: 'The relay generator is thirsty. Haul barrels up the mountain road.', reward: [2600, 500] },
-    { id: 'c_stone', title: 'Foundation stone', type: 'deliver', kind: 'stone', n: 4, from: 'quarry', to: 'lumber', req: ['c_relay'], rank: 3, brief: 'The lumber camp is pouring new foundations. Quarry stone is heavy, so take it slow.', reward: [3400, 560] },
-    { id: 'c_bigsaw', title: 'Timber for the mill', type: 'deliver', kind: 'logs', n: 6, from: 'lumber', to: 'sawmill', req: ['c_saw1', 'c_stone'], rank: 4, brief: 'A big order. Six loads of logs from the lumber camp to the sawmill, right across the map.', reward: [5400, 900] },
-    { id: 'c_final', title: 'Season finale', type: 'deliver', kind: 'planks', n: 6, from: 'sawmill', to: 'lumber', req: ['c_bigsaw'], rank: 5, brief: 'Rebuild the lumber camp before the snow. Six loads of planks.', reward: [7000, 1400] },
+    { id: 'c_ts', title: 'First look', type: 'scout', to: 'towerS', brief: 'Take the Hare up the trail to the Hill lookout and map the south side of the valley.', reward: [450, 120] },
+    { id: 'c_supply', title: 'Village supplies', type: 'deliver', kind: 'crates', n: 2, from: 'garage', to: 'farm', req: ['c_ts'], brief: 'The Old village has been cut off since the thaw. Crates are stacked at the depot.', reward: [900, 160] },
+    { id: 'c_fuelrun', title: 'Diesel for the crusher', type: 'deliver', kind: 'barrels', n: 2, from: 'fuel', to: 'quarry', req: ['c_ts'], brief: 'The crusher at the Stone pit has run dry. Bring fuel barrels from the Ford fuel stop.', reward: [1300, 240] },
+    { id: 'c_beaver', title: 'Stuck tractor', type: 'recover', veh: 'beaver', to: 'garage', req: ['c_ts'], brief: 'A forestry tractor bogged down by the lake shore. Get it moving and drive it to the depot. It is yours to keep.', reward: [900, 300] },
+    { id: 'c_tw', title: 'West lookout', type: 'scout', to: 'towerW', req: ['c_supply'], brief: 'Follow the trail north from the Stone pit to the West lookout and map the river bend.', reward: [600, 160] },
+    { id: 'c_cross', title: 'Across the Kova', type: 'scout', to: 'towerM', req: ['c_ts'], brief: 'Ford the river and reach the Ridge lookout on the north bank. Check the depth before you commit.', reward: [800, 220] },
+    { id: 'c_saw1', title: 'Logs for the mill', type: 'deliver', kind: 'logs', n: 4, from: 'logyard', to: 'sawmill', req: ['c_cross'], brief: 'The River mill needs timber. Cut logs wait at the Upper cut across the river. Only the heavy trucks carry logs, and the fords are deep.', reward: [3200, 520] },
+    { id: 'c_mast', title: 'Radio mast', type: 'scout', to: 'relay', req: ['c_cross'], rank: 2, brief: 'Climb the switchbacks above North camp to the radio mast. The view maps the whole northern range.', reward: [1600, 420] },
+    { id: 'c_otter', title: 'Buggy on the mountain', type: 'recover', veh: 'otter', to: 'garage', req: ['c_mast'], brief: 'A swamp buggy was left up by the radio mast. Bring it down to the depot.', reward: [1000, 320] },
+    { id: 'c_planks', title: 'Planks for the village', type: 'deliver', kind: 'planks', n: 3, from: 'sawmill', to: 'farm', req: ['c_saw1'], brief: 'The village is rebuilding its barn. Fresh planks wait at the River mill.', reward: [2400, 420] },
+    { id: 'c_camp', title: 'Feed the camp', type: 'deliver', kind: 'crates', n: 3, from: 'farm', to: 'lumber', req: ['c_planks'], brief: 'North camp is short of food. Take crates from the village across the river.', reward: [2200, 380] },
+    { id: 'c_mastfuel', title: 'Generator fuel', type: 'deliver', kind: 'barrels', n: 2, from: 'fuel', to: 'relay', req: ['c_mast'], rank: 3, brief: 'The radio mast generator is thirsty. Haul barrels up the switchbacks.', reward: [2800, 540] },
+    { id: 'c_stone', title: 'Bunkhouse footings', type: 'deliver', kind: 'stone', n: 4, from: 'quarry', to: 'lumber', req: ['c_saw1'], rank: 3, brief: 'North camp is pouring footings for a new bunkhouse. Stone is heavy; take the west ford slowly.', reward: [3600, 600] },
+    { id: 'c_bigsaw', title: 'Winter stock', type: 'deliver', kind: 'logs', n: 6, from: 'lumber', to: 'sawmill', req: ['c_saw1', 'c_stone'], rank: 4, brief: 'A big order: six loads of logs from North camp to the River mill before the snow.', reward: [5800, 950] },
+    { id: 'c_final', title: 'Rebuild the depot', type: 'deliver', kind: 'planks', n: 6, from: 'sawmill', to: 'garage', req: ['c_bigsaw'], rank: 5, brief: 'The depot workshop roof came down in the storm. Six loads of planks and the season is done.', reward: [7200, 1400] },
   ];
 
   // Timed runs between two places, with medal times in seconds
   DR.TRIALS = [
-    { id: 't_ford', title: 'Ford sprint', from: 'garage', to: 'fuel', medals: [44, 58, 80], rank: 1 },
-    { id: 't_farm', title: 'Farm run', from: 'garage', to: 'farm', medals: [34, 45, 62], rank: 1 },
-    { id: 't_ridge', title: 'Ridge climb', from: 'quarry', to: 'relay', medals: [72, 98, 135], rank: 2 },
-    { id: 't_marsh', title: 'Marsh dash', from: 'farm', to: 'lumber', medals: [48, 64, 90], rank: 2 },
+    { id: 't_ford', title: 'Depot dash', from: 'garage', to: 'fuel', medals: [26, 34, 48], rank: 1 },
+    { id: 't_village', title: 'Village run', from: 'garage', to: 'farm', medals: [30, 40, 56], rank: 1 },
+    { id: 't_kova', title: 'Kova crossing', from: 'fuel', to: 'lumber', medals: [36, 48, 66], rank: 2 },
+    { id: 't_mast', title: 'Mast climb', from: 'lumber', to: 'relay', medals: [70, 92, 125], rank: 2 },
   ];
   DR.MEDALS = ['Gold', 'Silver', 'Bronze'];
   const MEDAL_PAY = [[650, 160], [380, 100], [220, 60]];
@@ -66,7 +66,7 @@
   const KIND_RATE = { crates: 1.0, barrels: 1.15, planks: 1.3, logs: 1.55, stone: 1.7 };
   DR.JOB_SLOTS = 3;
 
-  const SAVE_KEY = 'deeprut.save.v2';
+  const SAVE_KEY = 'deeprut.save.v3';
   const store = {
     get(k) {
       try {
@@ -93,7 +93,7 @@
     }
     fresh() {
       this.s = {
-        v: 2,
+        v: 3,
         money: 1200,
         xp: 0,
         done: {},
@@ -103,11 +103,11 @@
         caches: {},
         ach: {},
         scouted: {},
-        tracked: 'c_tw',
+        tracked: 'c_ts',
         stats: { delivered: 0, careful: 0, km: 0, winches: 0, earned: 0, recovered: 0 },
         fleet: [
-          { id: 'marten', up: {} },
-          { id: 'bison', up: {} },
+          { id: 'hare', up: {} },
+          { id: 'moose', up: {} },
         ],
         revealed: '',
         weather: true,
@@ -117,7 +117,7 @@
     }
     load() {
       const s = store.get(SAVE_KEY);
-      if (!s || typeof s !== 'object' || s.v !== 2) return false;
+      if (!s || typeof s !== 'object' || s.v !== 3) return false;
       const d = this.s;
       d.money = Math.max(0, +s.money || 0);
       d.xp = Math.max(0, +s.xp || 0);

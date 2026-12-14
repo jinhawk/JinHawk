@@ -36,7 +36,7 @@
     return 'Carries ' + parts.join(', ');
   };
 
-  const LIVERIES = { marten: ['Expedition orange', 'Urban white'] };
+  const LIVERIES = { hare: ['Forest green', 'Desert sand'], moose: ['Rust red', 'Olive drab'] };
 
   class Menu {
     constructor(game) {
@@ -197,7 +197,7 @@
         d.appendChild(h('p', '', sp.role));
         d.appendChild(h('p', '', `${capText(sp)} · ${(sp.mass / 1000).toFixed(1)} t · ${sp.axles.length * 2} wheels${sp.diffLock ? ' · diff lock' : ''}${sp.snorkel ? ' · snorkel' : ''}`));
         const lost = g.W.abandoned.find((a) => a.id === id);
-        if (lost) d.appendChild(h('p', 'note', id === 'ox' ? 'One was abandoned in the marsh. Recover it for free.' : 'One sits by the Summit relay. Recover it for free.'));
+        if (lost) d.appendChild(h('p', 'note', id === 'beaver' ? 'One is bogged down by the lake shore. Recover it for free.' : 'One sits up by the radio mast. Recover it for free.'));
         if (sp.price) {
           const can = P.rank >= sp.rank && P.s.money >= sp.price;
           d.appendChild(btn(P.rank < sp.rank ? 'Needs rank ' + sp.rank : 'Buy ' + money(sp.price), () => g.buy(id), { disabled: !can, primary: can }));
@@ -210,7 +210,7 @@
         P = g.P;
       const box = h('div', 'tab');
       const here = g.inGarage(v);
-      if (!here) box.appendChild(h('p', 'note', `Drive the ${v.base.name} into the Garage yard to fit upgrades.`));
+      if (!here) box.appendChild(h('p', 'note', `Drive the ${v.base.name} into the ${g.W.loc.garage.name} yard to fit upgrades or repaint.`));
       const liv = LIVERIES[v.base.id];
       if (liv) {
         const cur = v.up.livery || 0;
