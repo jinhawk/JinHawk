@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 {
 const $ = s => document.getElementById(s);
@@ -99,12 +103,22 @@ function generate(N, maxLen, seed) {
   return { cells, arrows, fill: occ.size / cells.size };
 }
 
-/* ---------------- three.js scene ---------------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+/* ---------------- themes ---------------- */
+const THEMES = [
+  { top: '#2b78b8', bot: '#061529', glow: '#5fb4ff', cube: 0xf3f7fc },
+  { top: '#14897f', bot: '#03201f', glow: '#6ff0d8', cube: 0xf4fbf9 },
+  { top: '#c0485a', bot: '#2a0716', glow: '#ff9a7a', cube: 0xfff6f3 },
+  { top: '#3c4fb8', bot: '#0a0d2e', glow: '#9fb0ff', cube: 0xf4f5ff },
+  { top: '#d0812c', bot: '#2b1204', glow: '#ffd27a', cube: 0xfffaf2 },
+];
+
+/* ---------------- renderer / scene ---------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const DPR = Math.min(devicePixelRatio, 2);
+renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -113,7 +127,18 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+scene.environmentIntensity = 0.5;
+
+const bgCanvas = document.createElement('canvas'); bgCanvas.width = 64; bgCanvas.height = 512;
+const bgTex = new THREE.CanvasTexture(bgCanvas); bgTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = bgTex;
+function paintBg(th) {
+  const g = bgCanvas.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, th.bot); gr.addColorStop(0.42, th.top); gr.addColorStop(1, th.bot);
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 512);
+  bgTex.needsUpdate = true;
+  document.body.style.background = th.bot;
+}
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 500);
 scene.add(camera);
@@ -123,27 +148,36 @@ controls.dampingFactor = 0.08;
 controls.enablePan = false;
 controls.rotateSpeed = 0.85;
 
-scene.add(new THREE.HemisphereLight(0xdff1ff, 0x2a4a70, 0.6));
-const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+const hemi = new THREE.HemisphereLight(0xe8f4ff, 0x1d3550, 0.55);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.02;
-sun.shadow.radius = 4;
+sun.shadow.normalBias = 0.03;
+sun.shadow.radius = 5;
 camera.add(sun);
-sun.position.set(6, 10, 4);
 const sunTarget = new THREE.Object3D();
 scene.add(sunTarget);
 sun.target = sunTarget;
-const rim = new THREE.DirectionalLight(0x8fd3ff, 1.0);
+const rim = new THREE.DirectionalLight(0x8fd3ff, 1.4);
 camera.add(rim);
-rim.position.set(-8, -2, -6);
+const glowLight = new THREE.PointLight(0xffffff, 0, 30, 1.5); // flashes on exits / win
+scene.add(glowLight);
+
+/* post-processing: bloom only catches the hot (> threshold) sparks, flashes and rings */
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(DPR, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.8, 0.5, 1.7);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 
 // soft floor shadow
 const floorTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  gr.addColorStop(0, 'rgba(0,8,24,0.55)'); gr.addColorStop(0.5, 'rgba(0,8,24,0.22)'); gr.addColorStop(1, 'rgba(0,8,24,0)');
+  gr.addColorStop(0, 'rgba(0,6,18,0.6)'); gr.addColorStop(0.5, 'rgba(0,6,18,0.25)'); gr.addColorStop(1, 'rgba(0,6,18,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
   return new THREE.CanvasTexture(c);
 })();
@@ -151,39 +185,104 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicM
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
-const root = new THREE.Group();   // bob / shake / spin
+// drifting background blocks
+const BGN = 70;
+const bgBlocks = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.12), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, transparent: true, opacity: 0.16, depthWrite: false }), BGN);
+bgBlocks.frustumCulled = false;
+scene.add(bgBlocks);
+const bgData = Array.from({ length: BGN }, () => {
+  const v = new THREE.Vector3().randomDirection();
+  return { dir: v, r: 0.55 + Math.random() * 0.6, s: 0.25 + Math.random() * 0.9, spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()).subScalar(0.5), ph: Math.random() * 6 };
+});
+
+const root = new THREE.Group();   // bob / shake / wobble / spin
 scene.add(root);
 
-/* geometry shared by arrows */
-const R_TUBE = 0.12, LIFT = 0.135, HEAD_R = 0.28, HEAD_H = 0.46;
-const segGeo = new THREE.CylinderGeometry(R_TUBE, R_TUBE, 1, 12, 1, true);
-const jointGeo = new THREE.SphereGeometry(R_TUBE, 14, 10);
-const headGeo = new THREE.ConeGeometry(HEAD_R, HEAD_H, 20); headGeo.translate(0, HEAD_H / 2, 0);
-const arrowMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.15 });
-const PALETTE = ['#ff5a5f', '#ffb703', '#2ec4b6', '#3a86ff', '#ff4d9d', '#7ccc3a', '#ff8c42', '#8e7dff'].map(c => new THREE.Color(c));
-const RED = new THREE.Color('#ff2a2a'), WHITE = new THREE.Color('#ffffff');
-
-/* particles */
-const PMAX = 500;
-const partMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.1, emissive: 0x222222 }), PMAX);
-partMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-partMesh.frustumCulled = false;
-scene.add(partMesh);
-const parts = [];
-for (let i = 0; i < PMAX; i++) { parts.push({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), s: 1 }); partMesh.setColorAt(i, WHITE); }
-let pCursor = 0;
-function burst(pos, color, count, speed, up = 0, size = 1) {
-  for (let i = 0; i < count; i++) {
-    const q = parts[pCursor = (pCursor + 1) % PMAX];
-    q.life = q.max = 0.6 + Math.random() * 0.7;
-    q.p.copy(pos);
-    q.v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()));
-    q.v.y += up;
-    q.r.set(Math.random() * 6, Math.random() * 6, 0);
-    q.s = size * (0.6 + Math.random() * 0.8);
-    partMesh.setColorAt(pCursor, Array.isArray(color) ? color[(Math.random() * color.length) | 0] : color);
+/* ---------------- boxy arrow geometry ---------------- */
+const W = 0.3, H = 0.22, LIFT = H / 2 + 0.012;
+function shadeByNormal(geo) {
+  const n = geo.attributes.normal, col = new Float32Array(n.count * 3);
+  for (let i = 0; i < n.count; i++) {
+    const z = n.getZ(i), y = n.getY(i);
+    const v = z > 0.5 ? 1.0 : z < -0.5 ? 0.5 : (y > 0.5 ? 0.9 : 0.74);
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v;
   }
-  partMesh.instanceColor.needsUpdate = true;
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+const blockGeo = shadeByNormal(new THREE.BoxGeometry(W, 1, H));        // segments: scaled in y
+const jointGeo = shadeByNormal(new RoundedBoxGeometry(W, W, H, 2, 0.03));
+const headGeo = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(-0.36, -0.04); s.lineTo(0.36, -0.04); s.lineTo(0, 0.5); s.lineTo(-0.36, -0.04);
+  const g = new THREE.ExtrudeGeometry(s, { depth: H - 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.025, bevelSegments: 2 });
+  g.translate(0, 0, -(H - 0.04) / 2);
+  g.computeVertexNormals();
+  return shadeByNormal(g);
+})();
+const arrowMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.38, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+const PALETTE = ['#ff4b55', '#ffb000', '#14c3b0', '#2f7bff', '#ff4ea0', '#6fcf2b', '#ff7a2e', '#8a6bff'].map(c => new THREE.Color(c));
+const RED = new THREE.Color('#ff1f1f'), WHITE = new THREE.Color('#ffffff');
+
+/* ---------------- particles: glowing sparks + lit debris ---------------- */
+function makePool(max, geo, mat) {
+  const mesh = new THREE.InstancedMesh(geo, mat, max);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  const list = [];
+  for (let i = 0; i < max; i++) { list.push({ life: 0, max: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), s: 0, g: 9, drag: 0.8 }); mesh.setColorAt(i, WHITE); mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+  scene.add(mesh);
+  return { mesh, list, cur: 0, max };
+}
+const sparks = makePool(700, new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+const debris = makePool(500, new RoundedBoxGeometry(1, 1, 1, 1, 0.08), new THREE.MeshStandardMaterial({ roughness: 0.4 }));
+debris.mesh.castShadow = true;
+const tmpC = new THREE.Color();
+function emit(pool, pos, color, count, speed, o = {}) {
+  for (let i = 0; i < count; i++) {
+    const q = pool.list[pool.cur = (pool.cur + 1) % pool.max];
+    q.life = q.max = (o.life || 0.7) * (0.6 + Math.random() * 0.8);
+    q.p.copy(pos);
+    if (o.spread) q.p.add(new THREE.Vector3().randomDirection().multiplyScalar(o.spread * Math.random()));
+    q.v.randomDirection().multiplyScalar(speed * (0.3 + Math.random()));
+    if (o.vel) q.v.add(o.vel);
+    q.r.set(Math.random() * 6, Math.random() * 6, 0);
+    q.s = (o.size || 1) * (0.5 + Math.random() * 0.9);
+    q.g = o.g ?? 9; q.drag = o.drag ?? 0.8;
+    const c = Array.isArray(color) ? color[(Math.random() * color.length) | 0] : color;
+    tmpC.copy(c).multiplyScalar(o.glow || 1);
+    pool.mesh.setColorAt(pool.cur, tmpC);
+  }
+  pool.mesh.instanceColor.needsUpdate = true;
+}
+function stepPool(pool, dt) {
+  let any = false;
+  for (let i = 0; i < pool.max; i++) {
+    const q = pool.list[i];
+    if (q.life <= 0) { if (q.s) { pool.mesh.setMatrixAt(i, ZERO_M); q.s = 0; any = true; } continue; }
+    q.life -= dt; q.v.y -= q.g * dt; q.v.multiplyScalar(Math.max(0, 1 - dt * q.drag));
+    q.p.addScaledVector(q.v, dt); q.r.x += dt * 5; q.r.y += dt * 7;
+    const sc = q.life <= 0 ? 0 : q.s * Math.min(1, (q.life / q.max) * 2.5);
+    tmpQ.setFromEuler(q.r);
+    tmpM.compose(q.p, tmpQ, tmpS.set(sc, sc, sc));
+    pool.mesh.setMatrixAt(i, tmpM); any = true;
+  }
+  if (any) pool.mesh.instanceMatrix.needsUpdate = true;
+}
+
+/* expanding shockwave rings */
+const rings = Array.from({ length: 10 }, () => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 4, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  m.visible = false; m.userData.t = 1; scene.add(m); return m;
+});
+let ringCur = 0;
+function ring(pos, normal, color, size = 1) {
+  const m = rings[ringCur = (ringCur + 1) % rings.length];
+  m.position.copy(pos);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+  m.rotateZ(Math.PI / 4);
+  m.material.color.copy(color).multiplyScalar(3);
+  m.userData.t = 0; m.userData.size = size; m.visible = true;
 }
 
 /* ---------------- audio ---------------- */
@@ -201,31 +300,36 @@ function tone(f, dur, type = 'sine', vol = 0.12, f2 = 0, delay = 0) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-function whoosh() {
+function noise(len, f0, f1, vol, q = 1.2, type = 'bandpass') {
   if (muted) return; const a = audio(); if (!a) return;
-  const t = a.currentTime, len = 0.35, buf = a.createBuffer(1, a.sampleRate * len, a.sampleRate), d = buf.getChannelData(0);
+  const t = a.currentTime, buf = a.createBuffer(1, a.sampleRate * len, a.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
   const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-  s.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.2;
-  f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(3800, t + len);
-  g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  s.buffer = buf; f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
   s.connect(f).connect(g).connect(a.destination); s.start(t);
-  tone(520 + Math.random() * 200, 0.12, 'triangle', 0.06, 1100);
 }
+const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760];
 const sfx = {
-  go: whoosh,
-  bump: () => { tone(140, 0.22, 'square', 0.08, 70); tone(90, 0.3, 'sine', 0.2, 50); },
-  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 0, i * 0.11)),
+  go: c => { noise(0.35, 600, 3800, 0.22); tone(SCALE[Math.min(SCALE.length - 1, c - 1)], 0.16, 'triangle', 0.09, 0); tone(SCALE[Math.min(SCALE.length - 1, c - 1)] * 1.5, 0.12, 'sine', 0.04, 0, 0.05); },
+  bump: () => { tone(140, 0.22, 'square', 0.08, 70); tone(90, 0.3, 'sine', 0.22, 45); noise(0.15, 400, 120, 0.25, 0.8, 'lowpass'); },
+  combo: c => [0, 4, 7, 12].forEach((s, i) => tone(523 * Math.pow(2, (s + c) / 12), 0.18, 'square', 0.035, 0, i * 0.05)),
+  shatter: () => { noise(0.9, 3000, 200, 0.35, 0.7); tone(220, 0.6, 'sine', 0.2, 55); },
+  win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.4, 'triangle', 0.11, 0, 0.35 + i * 0.1)),
   fail: () => [392, 330, 262].forEach((f, i) => tone(f, 0.4, 'sawtooth', 0.05, 0, i * 0.15)),
-  hint: () => tone(880, 0.25, 'sine', 0.08, 1320)
+  hint: () => tone(880, 0.25, 'sine', 0.08, 1320),
+  land: () => { tone(110, 0.25, 'sine', 0.25, 60); noise(0.2, 800, 150, 0.15, 0.7, 'lowpass'); }
 };
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
 /* ---------------- level state ---------------- */
 let level = store.get('level', 1);
-let N = 4, cells, arrows = [], occ = new Map(), hearts = 3, mistakes = 0, playing = false, finished = false;
-let cubeMesh, dotMesh, segMesh, jointMesh, headMesh, pickBox;
-let introT = 0, winT = -1, shake = 0, hintArrow = null, hintT = 0, camTween = null;
+let N = 4, cells, arrows = [], occ = new Map(), hearts = 3, playing = false, finished = false;
+let cubeMesh, dotMesh, segMesh, jointMesh, headMesh, pickBox, theme = THEMES[0];
+let introT = 0, winT = -1, shake = 0, hintArrow = null, hintT = 0, camTween = null, landed = false;
+let score = 0, shownScore = 0, combo = 0, comboT = 0, bestCombo = 0;
+const wob = new THREE.Vector3(), wobV = new THREE.Vector3(); // cube wobble (axis*angle) spring
 
 function levelParams(L) {
   const n = Math.min(10, 4 + Math.floor(L / 2));
@@ -234,19 +338,32 @@ function levelParams(L) {
   return { n, maxLen, diff };
 }
 
-const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpS = new THREE.Vector3();
-const YUP = new THREE.Vector3(0, 1, 0), ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpS = new THREE.Vector3();
+const bX = new THREE.Vector3(), bY = new THREE.Vector3(), bZ = new THREE.Vector3(), basisM = new THREE.Matrix4();
+const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+// orientation: local Y along the path, local Z out of the cube face
+function orient(dir, normal, q) {
+  bY.copy(dir); bZ.copy(normal);
+  bZ.addScaledVector(bY, -bZ.dot(bY)).normalize();
+  bX.crossVectors(bY, bZ);
+  return q.setFromRotationMatrix(basisM.makeBasis(bX, bY, bZ));
+}
 
 function disposeLevel() {
-  for (const m of [cubeMesh, dotMesh, segMesh, jointMesh, headMesh]) if (m) { root.remove(m); if (m !== cubeMesh) m.dispose?.(); }
-  if (cubeMesh) cubeMesh.geometry.dispose();
+  for (const m of [cubeMesh, dotMesh, segMesh, jointMesh, headMesh]) if (m) { root.remove(m); if (m.isInstancedMesh) m.dispose(); }
+  if (cubeMesh) { cubeMesh.geometry.dispose(); cubeMesh.material.dispose(); }
+  if (dotMesh) dotMesh.geometry.dispose();
 }
 
 function buildLevel(L) {
   disposeLevel();
   const p = levelParams(L);
   N = p.n;
+  theme = THEMES[(L - 1) % THEMES.length];
+  paintBg(theme);
+  hemi.color.set(theme.glow).lerp(WHITE, 0.6);
+  rim.color.set(theme.glow);
   let best = null;
   for (let s = 0; s < 4; s++) {
     const g = generate(N, p.maxLen, L * 7919 + s * 104729 + 17);
@@ -257,13 +374,15 @@ function buildLevel(L) {
   occ = new Map();
   const R = rng(L * 31 + 5);
   arrows = best.arrows.map((g, i) => {
-    const pts = [];
+    const pts = [], nrm = [], corner = [];
     g.cells.forEach((c, j) => {
       const prev = g.cells[j - 1];
       if (prev && K(prev.n) !== K(c.n)) {
         pts.push(v3(add(prev.c2, c.n)).multiplyScalar(0.5).add(v3(prev.n).multiplyScalar(LIFT)).add(v3(c.n).multiplyScalar(LIFT)));
+        nrm.push(v3(prev.n)); corner.push(true);
       }
       pts.push(v3(c.c2).multiplyScalar(0.5).add(v3(c.n).multiplyScalar(LIFT)));
+      nrm.push(v3(c.n)); corner.push(false);
       occ.set(c.key, i);
     });
     const headIdx = pts.length - 1;
@@ -271,19 +390,22 @@ function buildLevel(L) {
     const cum = [0];
     for (let j = 1; j < pts.length; j++) cum.push(cum[j - 1] + pts[j].distanceTo(pts[j - 1]));
     const Lb = cum[headIdx];
-    const far = Lb + toEdge + 6;
+    const far = Lb + toEdge + 8;
     pts.push(pts[headIdx].clone().add(v3(g.dir).multiplyScalar(far)));
     cum.push(cum[headIdx] + far);
+    // normal of each path segment j (pts[j] -> pts[j+1])
+    const segN = [];
+    for (let j = 0; j < pts.length - 1; j++) segN.push(corner[j] ? nrm[j + 1] : nrm[j]);
     const color = PALETTE[(R() * PALETTE.length) | 0];
-    return { id: i, cells: g.cells, head: g.head, dir: g.dir, pts, cum, Lb, toEdge, color, cur: color.clone(),
-      t: 0, v: 0, state: 'idle', flash: 0, appear: 0, delay: 0, sparked: false, bumpTo: 0, bumpPhase: 0, dirty: true };
+    return { id: i, cells: g.cells, head: g.head, dir: g.dir, dirV: v3(g.dir), nV: v3(g.head.n), pts, cum, segN, Lb, toEdge, color, cur: color.clone(),
+      t: 0, v: 0, state: 'idle', flash: 0, punch: 0, appear: 0, delay: 0, sparked: false, bumpTo: 0, bumpPhase: 0, dirty: true, hop: 0 };
   });
 
   // instancing slots
-  let segN = 0, jointN = 0;
-  for (const a of arrows) { a.cap = a.pts.length + 1; a.seg0 = segN; a.joint0 = jointN; segN += a.cap; jointN += a.cap; }
-  segMesh = new THREE.InstancedMesh(segGeo, arrowMat, Math.max(1, segN));
-  jointMesh = new THREE.InstancedMesh(jointGeo, arrowMat, Math.max(1, jointN));
+  let segCount = 0, jointCount = 0;
+  for (const a of arrows) { a.cap = a.pts.length + 1; a.seg0 = segCount; a.joint0 = jointCount; segCount += a.cap; jointCount += a.cap; }
+  segMesh = new THREE.InstancedMesh(blockGeo, arrowMat, Math.max(1, segCount));
+  jointMesh = new THREE.InstancedMesh(jointGeo, arrowMat, Math.max(1, jointCount));
   headMesh = new THREE.InstancedMesh(headGeo, arrowMat, Math.max(1, arrows.length));
   for (const m of [segMesh, jointMesh, headMesh]) {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -293,101 +415,118 @@ function buildLevel(L) {
   for (const a of arrows) paintColor(a);
 
   // cube
-  cubeMesh = new THREE.Mesh(new RoundedBoxGeometry(N, N, N, 4, Math.min(0.35, N * 0.05)),
-    new THREE.MeshPhysicalMaterial({ color: 0xf3f7fc, roughness: 0.42, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.35, sheen: 0.3, sheenColor: new THREE.Color(0xbfdfff) }));
+  cubeMesh = new THREE.Mesh(new RoundedBoxGeometry(N, N, N, 5, Math.min(0.4, N * 0.055)),
+    new THREE.MeshPhysicalMaterial({ color: theme.cube, roughness: 0.5, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.6, sheen: 0.35, sheenColor: new THREE.Color(theme.glow) }));
   cubeMesh.receiveShadow = true;
   root.add(cubeMesh);
   pickBox = new THREE.Box3(new THREE.Vector3(-N/2, -N/2, -N/2).multiplyScalar(1.001), new THREE.Vector3(N/2, N/2, N/2).multiplyScalar(1.001));
 
-  // cell dots
-  const dotGeo = new THREE.CircleGeometry(0.065, 12);
-  dotMesh = new THREE.InstancedMesh(dotGeo, new THREE.MeshStandardMaterial({ color: 0xb4c4d8, roughness: 0.8 }), cells.size);
+  // grid studs on empty cells
+  const dotGeo = new THREE.BoxGeometry(0.16, 0.16, 0.03);
+  dotMesh = new THREE.InstancedMesh(dotGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.cube).multiplyScalar(0.8), roughness: 0.7 }), cells.size);
   let i = 0;
   for (const c of cells.values()) {
     const n = v3(c.n);
     tmpQ.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-    tmpM.compose(v3(c.c2).multiplyScalar(0.5).addScaledVector(n, 0.006), tmpQ, tmpS.set(1, 1, 1));
+    tmpM.compose(v3(c.c2).multiplyScalar(0.5).addScaledVector(n, 0.01), tmpQ, tmpS.set(1, 1, 1));
     dotMesh.setMatrixAt(i++, tmpM);
   }
   dotMesh.receiveShadow = true;
   root.add(dotMesh);
 
   // light/shadow frustum fit
-  const sc = sun.shadow.camera, e = N * 0.95;
-  sc.left = -e; sc.right = e; sc.top = e; sc.bottom = -e; sc.near = 0.5; sc.far = N * 6;
+  const sc = sun.shadow.camera, e = N * 1.0;
+  sc.left = -e; sc.right = e; sc.top = e; sc.bottom = -e; sc.near = 0.5; sc.far = N * 7;
   sc.updateProjectionMatrix();
-  sun.position.set(N * 0.9, N * 1.6, N * 0.7);
-  rim.position.set(-N, -N * 0.3, -N);
+  sun.position.set(N * 0.9, N * 1.8, N * 0.6);
+  rim.position.set(-N * 1.2, -N * 0.2, -N);
   floor.scale.setScalar(N * 2.4);
-  floor.position.y = -N * 0.95;
+  floor.position.y = -N * 1.0;
 
   controls.minDistance = N * 1.7; controls.maxDistance = N * 9;
   const dir = new THREE.Vector3(1, 0.85, 1.35).normalize();
-  camera.position.copy(dir.multiplyScalar(N * 4.2));
-  camTween = { from: camera.position.clone(), to: camera.position.clone().normalize().multiplyScalar(camDist()), t: 0, dur: 1.2 };
+  camera.position.copy(dir.clone().multiplyScalar(camDist() * 1.35));
+  camTween = { from: camera.position.clone(), to: dir.clone().multiplyScalar(camDist()), t: 0, dur: 1.4 };
   controls.update();
 
-  // order the intro pop by distance from the front corner
-  arrows.forEach(a => { a.delay = 0.25 + (1 - a.pts[0].clone().normalize().dot(new THREE.Vector3(1, 0.85, 1.35).normalize())) * 0.45 + Math.random() * 0.15; });
+  // arrows pop in as a wave sweeping from the front corner
+  arrows.forEach(a => { a.delay = 0.75 + (1 - a.pts[0].clone().normalize().dot(dir)) * 0.5 + Math.random() * 0.12; });
 
-  hearts = 3; mistakes = 0; finished = false; introT = 0; winT = -1; hintArrow = null;
+  hearts = 3; finished = false; introT = 0; winT = -1; hintArrow = null; landed = false;
+  score = 0; shownScore = 0; combo = 0; comboT = 0; bestCombo = 0;
+  wob.set(0, 0, 0); wobV.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   updateHud(true);
 }
 function camDist() {
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  return N * 1.1 / (tanH * Math.min(1, camera.aspect * 1.05));
+  return N * (camera.aspect > 1 ? 1.2 : 1.02) / (tanH * Math.min(1, camera.aspect * 1.05));
 }
 
 /* ---------------- arrow drawing ---------------- */
-const sub = Array.from({ length: 64 }, () => new THREE.Vector3());
+const sub = Array.from({ length: 80 }, () => new THREE.Vector3());
+const subS = new Float32Array(80);
+function segAt(a, s) { const c = a.cum; let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; return i; }
 function pointAt(a, s, out) {
   const c = a.cum, P = a.pts;
   if (s <= 0) return out.copy(P[0]);
-  let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++;
+  const i = segAt(a, s);
   const f = Math.min(1, (s - c[i]) / (c[i + 1] - c[i] || 1));
   return out.lerpVectors(P[i], P[i + 1], f);
 }
 function subpath(a, s0, s1) {
   let k = 0;
-  pointAt(a, s0, sub[k++]);
-  for (let i = 0; i < a.cum.length; i++) if (a.cum[i] > s0 + 1e-6 && a.cum[i] < s1 - 1e-6) sub[k++].copy(a.pts[i]);
-  pointAt(a, s1, sub[k++]);
+  subS[k] = s0; pointAt(a, s0, sub[k++]);
+  for (let i = 0; i < a.cum.length; i++) if (a.cum[i] > s0 + 1e-6 && a.cum[i] < s1 - 1e-6) { subS[k] = a.cum[i]; sub[k++].copy(a.pts[i]); }
+  subS[k] = s1; pointAt(a, s1, sub[k++]);
   return k;
 }
 const easeBack = x => { const c = 1.9; x = Math.min(1, Math.max(0, x)); return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const easeBounce = x => {
+  x = Math.min(1, Math.max(0, x));
+  const n = 7.5625, d = 2.75;
+  if (x < 1 / d) return n * x * x;
+  if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+  if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375;
+  return n * (x -= 2.625 / d) * x + 0.984375;
+};
 
+function hideArrow(a) {
+  for (let i = 0; i < a.cap; i++) { segMesh.setMatrixAt(a.seg0 + i, ZERO_M); jointMesh.setMatrixAt(a.joint0 + i, ZERO_M); }
+  headMesh.setMatrixAt(a.id, ZERO_M);
+}
 function drawArrow(a) {
-  if (a.state === 'gone') {
-    for (let i = 0; i < a.cap; i++) { segMesh.setMatrixAt(a.seg0 + i, ZERO_M); jointMesh.setMatrixAt(a.joint0 + i, ZERO_M); }
-    headMesh.setMatrixAt(a.id, ZERO_M);
-    return;
-  }
+  if (a.state === 'gone') return hideArrow(a);
   let s = easeBack(a.appear);
   const past = a.t - (a.Lb + a.toEdge);
-  if (past > 0) s *= Math.max(0, 1 - past / 3);
-  const pulse = a === hintArrow ? 1 + 0.25 * Math.max(0, Math.sin(hintT * 9)) : 1;
-  s *= pulse;
+  if (past > 0) s *= Math.max(0, 1 - past / 4);
+  if (a === hintArrow) s *= 1 + 0.22 * Math.max(0, Math.sin(hintT * 9));
+  s *= 1 + a.punch * 0.35;
+  if (s <= 0.001) return hideArrow(a);
+  const hop = a.hop; // little lift off the surface when it launches
   const n = subpath(a, a.t, a.t + a.Lb);
-  let si = 0;
+  let si = 0, ji = 0, lastN = a.nV;
   for (let i = 0; i < n - 1; i++) {
     tmpV.subVectors(sub[i + 1], sub[i]);
     const len = tmpV.length(); if (len < 1e-4) continue;
-    tmpQ.setFromUnitVectors(YUP, tmpV.divideScalar(len));
-    tmpV2.addVectors(sub[i], sub[i + 1]).multiplyScalar(0.5);
+    tmpV.divideScalar(len);
+    const nn = a.segN[segAt(a, (subS[i] + subS[i + 1]) / 2)];
+    lastN = nn;
+    orient(tmpV, nn, tmpQ);
+    tmpV2.addVectors(sub[i], sub[i + 1]).multiplyScalar(0.5).addScaledVector(nn, hop);
     tmpM.compose(tmpV2, tmpQ, tmpS.set(s, len, s));
     segMesh.setMatrixAt(a.seg0 + si++, tmpM);
+    tmpV2.copy(sub[i]).addScaledVector(nn, hop);
+    tmpM.compose(tmpV2, tmpQ, tmpS.set(s, s, s));
+    jointMesh.setMatrixAt(a.joint0 + ji++, tmpM);
   }
   for (; si < a.cap; si++) segMesh.setMatrixAt(a.seg0 + si, ZERO_M);
-  let ji = 0;
-  tmpQ.identity();
-  for (let i = 0; i < n; i++) { tmpM.compose(sub[i], tmpQ, tmpS.set(s, s, s)); jointMesh.setMatrixAt(a.joint0 + ji++, tmpM); }
   for (; ji < a.cap; ji++) jointMesh.setMatrixAt(a.joint0 + ji, ZERO_M);
-  // head direction = last non-degenerate segment
   let k = n - 1; tmpV.subVectors(sub[k], sub[k - 1]);
   while (tmpV.lengthSq() < 1e-8 && k > 1) { k--; tmpV.subVectors(sub[k], sub[k - 1]); }
-  tmpQ.setFromUnitVectors(YUP, tmpV.normalize());
-  tmpM.compose(sub[n - 1], tmpQ, tmpS.set(s, s, s));
+  orient(tmpV.normalize(), lastN, tmpQ);
+  tmpV2.copy(sub[n - 1]).addScaledVector(lastN, hop);
+  tmpM.compose(tmpV2, tmpQ, tmpS.set(s * 1.05, s * 1.05, s));
   headMesh.setMatrixAt(a.id, tmpM);
 }
 function paintColor(a) {
@@ -402,31 +541,50 @@ function firstBlock(a) {
   for (let i = 0; i < keys.length; i++) { const o = occ.get(keys[i]); if (o != null && o !== a.id) return { k: i, other: arrows[o] }; }
   return null;
 }
+const world = v => root.localToWorld(v.clone());
+function screenPos(local) {
+  const v = world(local).project(camera);
+  return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+}
 function tapArrow(a) {
   if (!playing || finished || a.state !== 'idle' || a.appear < 0.9) return;
   if (hintArrow === a) hintArrow = null;
   const b = firstBlock(a);
   if (!b) {
-    a.state = 'leaving'; a.v = 9; a.dirty = true;
+    a.state = 'leaving'; a.v = 0; a.windup = 0.09; a.dirty = true; a.punch = 0.6;
     for (const c of a.cells) occ.delete(c.key);
-    sfx.go(); buzz(8);
+    combo = comboT > 0 ? combo + 1 : 1; comboT = 1.8; bestCombo = Math.max(bestCombo, combo);
+    const pts = 100 * Math.min(combo, 10) + Math.round(a.Lb) * 10;
+    score += pts;
+    const headL = a.pts[a.pts.length - 2];
+    const [x, y] = screenPos(headL);
+    popText(x, y, '+' + pts, '#' + a.color.getHexString());
+    if (combo >= 3) comboBanner(combo);
+    sfx.go(combo); buzz(8);
+    // cube recoils: torque from pushing the arrow out
+    wobV.add(tmpV.crossVectors(a.nV, a.dirV).multiplyScalar(-0.05 * Math.min(3, 0.6 + a.Lb * 0.15)));
+    emit(sparks, world(headL), [a.color, WHITE], 10, 2.5, { glow: 4, life: 0.4, size: 0.9, g: 0 });
     updateHud();
   } else {
-    a.state = 'bump'; a.bumpTo = b.k + 0.42; a.bumpPhase = 0; a.blocker = b.other; a.dirty = true;
+    a.state = 'bump'; a.bumpTo = b.k + 0.38; a.bumpPhase = 0; a.blocker = b.other; a.dirty = true;
   }
 }
 function onBump(a) {
   const b = a.blocker;
-  b.flash = 1; a.flash = 1;
+  b.flash = 1; a.flash = 1; b.punch = 0.8; b.dirty = true;
   shake = 1; sfx.bump(); buzz([30, 40, 30]);
-  pointAt(a, a.t + a.Lb, tmpV); burst(root.localToWorld(tmpV.clone()), [RED, WHITE], 14, 3.5);
-  hearts--; mistakes++;
+  pointAt(a, a.t + a.Lb, tmpV);
+  emit(sparks, world(tmpV), [RED, WHITE, new THREE.Color('#ffb000')], 22, 4, { glow: 5, life: 0.5 });
+  ring(world(tmpV), a.nV.clone().applyQuaternion(root.quaternion), RED, 0.9);
+  wobV.add(tmpV2.crossVectors(a.nV, a.dirV).multiplyScalar(0.12));
+  hearts--; combo = 0; comboT = 0;
   toast('Blocked!');
+  $('flash').classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')));
   updateHud();
-  if (hearts <= 0) { finished = true; setTimeout(() => { sfx.fail(); show('fail'); }, 700); }
+  if (hearts <= 0) { finished = true; setTimeout(() => { sfx.fail(); show('fail'); }, 800); }
 }
 
-function remaining() { return arrows.filter(a => a.state === 'idle' || a.state === 'bump').length; }
+function remaining() { let n = 0; for (const a of arrows) if (a.state === 'idle' || a.state === 'bump') n++; return n; }
 
 /* ---------------- HUD ---------------- */
 const HEART = c => `<svg viewBox="0 0 24 24"><path fill="${c}" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.2 0 3.6 1.2 4.3 2.4.7-1.2 2.1-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z"/></svg>`;
@@ -448,20 +606,47 @@ function updateHud(reset) {
 }
 let toastTimer = 0;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 900); }
+function popText(x, y, txt, color) {
+  const d = document.createElement('div');
+  d.className = 'pop'; d.textContent = txt;
+  d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.setProperty('--c', color);
+  $('pops').appendChild(d);
+  setTimeout(() => d.remove(), 1000);
+}
+const COMBO_WORDS = ['', '', '', 'Nice!', 'Great!', 'Awesome!', 'Amazing!', 'Unstoppable!', 'Legendary!'];
+function comboBanner(c) {
+  const el = $('combo');
+  el.textContent = (COMBO_WORDS[Math.min(c, COMBO_WORDS.length - 1)]) + ' ×' + c;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  sfx.combo(c);
+  emit(sparks, root.position.clone(), PALETTE, 20 + c * 4, N * 0.9, { glow: 4, spread: N * 0.6, life: 0.8, g: -2 });
+}
 function show(id) { for (const o of ['start', 'win', 'fail']) $(o).classList.toggle('on', o === id); playing = !id; }
 
 function doWin() {
   finished = true; winT = 0;
-  sfx.win(); buzz([20, 40, 60]);
-  burst(root.position.clone(), PALETTE, 160, N * 1.6, N * 0.8, 1.6);
+  buzz([20, 40, 80]);
   const stars = hearts === 3 ? 3 : hearts === 2 ? 2 : 1;
-  setTimeout(() => {
+  winCard = () => {
     $('stars').innerHTML = [0, 1, 2].map(i => STAR.replace('<svg', `<svg class="${i < stars ? '' : 'off'}"`)).join('');
-    $('winmsg').textContent = stars === 3 ? 'Flawless — not a single crash.' : stars === 2 ? 'Nice! One crash along the way.' : 'Cleared! Try for zero crashes next time.';
+    $('winmsg').textContent = `Score ${score.toLocaleString()} · best combo ×${bestCombo}` + (stars === 3 ? ' · flawless!' : '');
     show('win');
     [...$('stars').children].forEach((s, i) => setTimeout(() => { s.classList.add('on'); if (i < stars) tone(700 + i * 180, 0.2, 'triangle', 0.1); }, 250 + i * 220));
-  }, 1300);
+  };
   level++; store.set('level', level);
+}
+function shatter() {
+  sfx.shatter(); sfx.win(); shake = 1.2;
+  const c = new THREE.Color(theme.cube), glowC = new THREE.Color(theme.glow);
+  for (let i = 0; i < 260; i++) {
+    const p = new THREE.Vector3().randomDirection();
+    const m = Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z));
+    p.multiplyScalar(N / 2 / m * Math.random() ** 0.3);
+    emit(debris, world(p), [c, c, c, glowC, ...PALETTE.slice(0, 3)], 1, 0, { vel: p.clone().normalize().multiplyScalar(N * (0.6 + Math.random() * 0.9)).add(new THREE.Vector3(0, N * 0.6, 0)), size: 0.16 + Math.random() * 0.28, life: 1.8, g: 14, drag: 0.4 });
+  }
+  emit(sparks, root.position.clone(), [WHITE, glowC, ...PALETTE], 200, N * 2.2, { glow: 5, spread: N * 0.4, life: 1.2, g: 3, size: 1.2 });
+  ring(root.position.clone(), camera.position.clone().normalize(), glowC, N * 1.4);
+  glowLight.color.set(theme.glow); glowLight.intensity = 60; glowLight.position.copy(root.position);
 }
 
 function startLevel() { buildLevel(level); show(null); audio(); }
@@ -478,11 +663,11 @@ function giveHint() {
   const free = arrows.filter(a => a.state === 'idle' && !firstBlock(a));
   if (!free.length) return;
   const camDir = camera.position.clone().normalize();
-  free.sort((x, y) => v3(y.head.n).dot(camDir) - v3(x.head.n).dot(camDir));
+  free.sort((x, y) => y.nV.dot(camDir) - x.nV.dot(camDir));
   hintArrow = free[0]; hintT = 0; hintArrow.dirty = true;
+  combo = 0; comboT = 0;
   sfx.hint();
-  // swing the camera to face the hinted arrow's side
-  const n = v3(hintArrow.head.n), d = camera.position.length();
+  const n = hintArrow.nV, d = camera.position.length();
   const tgt = n.clone().multiplyScalar(0.8).add(camDir.multiplyScalar(0.35)).add(new THREE.Vector3(0, 0.25, 0)).normalize().multiplyScalar(d);
   camTween = { from: camera.position.clone(), to: tgt, t: 0, dur: 0.7 };
 }
@@ -526,14 +711,19 @@ function pick(x, y) {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  bloom.resolution.set(innerWidth / 2, innerHeight / 2);
 });
 
 /* ---------------- loop ---------------- */
 const clock = new THREE.Clock();
 let time = 0;
+const wobQ = new THREE.Quaternion(), spinQ = new THREE.Quaternion(), YAX = new THREE.Vector3(0, 1, 0);
+let spin = 0, winCard = null;
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   time += dt; introT += dt; hintT += dt;
+  if (comboT > 0) comboT -= dt;
 
   if (camTween) {
     camTween.t += dt / camTween.dur;
@@ -544,39 +734,65 @@ function frame() {
   }
   controls.update();
 
-  // cube motion
+  // cube: drop-in bounce, idle bob, shake, wobble spring, win spin
+  const drop = reduced ? 0 : (1 - easeBounce(introT / 1.0)) * N * 2.6;
+  if (!landed && introT > 0.36) { landed = true; if (playing) sfx.land(); shake = Math.max(shake, 0.5); emit(sparks, new THREE.Vector3(0, -N / 2, 0), [WHITE, new THREE.Color(theme.glow)], 40, N * 0.8, { glow: 3, spread: N * 0.5, life: 0.6, g: 2 }); }
   const bob = reduced ? 0 : Math.sin(time * 1.3) * N * 0.025;
-  const intro = Math.min(1, introT / 0.8);
-  root.scale.setScalar(easeBack(intro) || 0.0001);
   shake = Math.max(0, shake - dt * 3.5);
-  const sh = reduced ? 0 : shake * shake * 0.18;
-  root.position.set((Math.random() - 0.5) * sh, bob + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+  const sh = reduced ? 0 : shake * shake * 0.2;
+  root.position.set((Math.random() - 0.5) * sh, bob + drop + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+  // wobble: critically-underdamped spring on an axis-angle vector
+  wobV.addScaledVector(wob, -90 * dt).multiplyScalar(Math.max(0, 1 - 7 * dt));
+  wob.addScaledVector(wobV, dt * 10);
+  const ang = reduced ? 0 : wob.length();
+  wobQ.setFromAxisAngle(ang > 1e-5 ? tmpV3.copy(wob).divideScalar(ang) : YAX, ang);
+  let scale = Math.min(1, introT / 0.25) * 0.3 + 0.7;
   if (winT >= 0) {
     winT += dt;
-    root.rotation.y += dt * (6 * Math.exp(-winT * 1.6));
-    const pop = Math.exp(-winT * 3) * Math.sin(winT * 14) * 0.08;
-    root.scale.setScalar(1 + pop);
-  }
-  floor.material.opacity = 1 - bob / N * 2;
+    spin += dt * (2 + winT * 14) * (winT < 0.7 ? 1 : 0);
+    if (winT < 0.7) scale = 1 + Math.sin(winT * 30) * 0.03 * winT + winT * 0.15;
+    if (winT > 2.1 && winCard) { const f = winCard; winCard = null; f(); }
+    if (winT >= 0.7) { if (!root.userData.shattered) { root.userData.shattered = true; shatter(); } scale = 0.0001; }
+  } else { spin *= 0.9; root.userData.shattered = false; }
+  root.quaternion.multiplyQuaternions(spinQ.setFromAxisAngle(YAX, spin), wobQ);
+  root.scale.setScalar(scale);
+  floor.material.opacity = Math.max(0, 1 - (bob + drop) / N * 1.2) * (winT > 0.7 ? Math.max(0, 1 - (winT - 0.7) * 2) : 1);
+  glowLight.intensity *= Math.pow(0.02, dt);
 
   // arrows
-  let colorDirty = false, active = 0;
+  let active = 0;
   for (const a of arrows) {
     if (a.state === 'gone') continue;
-    if (a.appear < 1) { a.appear = Math.min(1, Math.max(0, (introT - a.delay) / 0.45)); a.dirty = true; }
+    if (a.appear < 1) {
+      const na = Math.min(1, Math.max(0, (introT - a.delay) / 0.4));
+      if (a.appear === 0 && na > 0 && Math.random() < 0.25) { pointAt(a, a.Lb, tmpV); emit(sparks, world(tmpV), [a.color], 3, 1.2, { glow: 3, life: 0.35, g: 0, size: 0.7 }); }
+      a.appear = na; a.dirty = true;
+    }
+    if (a.punch > 0) { a.punch = Math.max(0, a.punch - dt * 4); a.dirty = true; }
     if (a.state === 'leaving') {
-      a.v = Math.min(42, a.v + dt * 60);
-      a.t += a.v * dt;
+      if (a.windup > 0) { a.windup -= dt; a.t = -0.12 * Math.sin((1 - a.windup / 0.09) * Math.PI); a.hop = 0.05; }
+      else {
+        a.v = Math.min(48, a.v + dt * 110);
+        a.t = Math.max(0, a.t) + a.v * dt;
+        a.hop = Math.min(0.12, a.hop + dt);
+        // glowing trail from the head
+        pointAt(a, a.t + a.Lb, tmpV);
+        tmpV.addScaledVector(a.nV, a.hop);
+        emit(sparks, world(tmpV), [a.color, WHITE], 2, 0.5, { glow: 4, life: 0.35, g: 0, size: 0.8 });
+      }
       if (!a.sparked && a.t > a.toEdge) {
         a.sparked = true;
         pointAt(a, a.Lb + a.toEdge, tmpV);
-        burst(root.localToWorld(tmpV.clone()), [a.color, WHITE], 10, 2.2, 0.5, 0.8);
+        const wp = world(tmpV), wd = a.dirV.clone().applyQuaternion(root.quaternion);
+        emit(sparks, wp, [a.color, WHITE], 18, 3, { glow: 5, life: 0.55, vel: wd.clone().multiplyScalar(4) });
+        ring(wp, wd, a.color, 0.9);
+        glowLight.color.copy(a.color); glowLight.intensity = 25; glowLight.position.copy(wp);
       }
-      if (a.t > a.Lb + a.toEdge + 3) { a.state = 'gone'; drawArrow(a); }
+      if (a.t > a.Lb + a.toEdge + 4) { a.state = 'gone'; hideArrow(a); }
       a.dirty = true;
     } else if (a.state === 'bump') {
       if (a.bumpPhase === 0) {
-        a.t = Math.min(a.bumpTo, a.t + dt * 16);
+        a.t = Math.min(a.bumpTo, a.t + dt * 18);
         if (a.t >= a.bumpTo) { a.bumpPhase = 1; onBump(a); }
       } else {
         a.t = Math.max(0, a.t - dt * 6 * (0.3 + a.t));
@@ -587,35 +803,49 @@ function frame() {
     if (a.flash > 0 || a === hintArrow) {
       a.flash = Math.max(0, a.flash - dt * 1.6);
       a.cur.copy(a.color);
-      if (a === hintArrow) a.cur.lerp(WHITE, 0.55 * Math.max(0, Math.sin(hintT * 9)));
-      if (a.flash > 0) a.cur.lerp(RED, Math.min(1, a.flash * 1.4) * (0.6 + 0.4 * Math.sin(time * 40)));
-      paintColor(a); colorDirty = true; a.dirty = true;
+      if (a === hintArrow) a.cur.lerp(WHITE, 0.6 * Math.max(0, Math.sin(hintT * 9))).multiplyScalar(1 + 0.8 * Math.max(0, Math.sin(hintT * 9)));
+      if (a.flash > 0) a.cur.lerp(RED, Math.min(1, a.flash * 1.4) * (0.6 + 0.4 * Math.sin(time * 40))).multiplyScalar(1 + a.flash);
+      paintColor(a); a.dirty = true;
       if (a.flash === 0 && a !== hintArrow) { a.cur.copy(a.color); paintColor(a); }
     }
     if (a.dirty && a.state !== 'gone') { drawArrow(a); a.dirty = a === hintArrow; }
     if (a.state === 'leaving' || a.state === 'bump') active++;
   }
   if (hintArrow && hintT > 3) { const h = hintArrow; hintArrow = null; h.cur.copy(h.color); paintColor(h); drawArrow(h); }
-  if (segMesh) { segMesh.instanceMatrix.needsUpdate = jointMesh.instanceMatrix.needsUpdate = headMesh.instanceMatrix.needsUpdate = true; }
+  if (segMesh) segMesh.instanceMatrix.needsUpdate = jointMesh.instanceMatrix.needsUpdate = headMesh.instanceMatrix.needsUpdate = true;
 
   if (playing && !finished && arrows.length && remaining() === 0 && active === 0) doWin();
 
-  // particles
-  let pd = false;
-  for (let i = 0; i < PMAX; i++) {
-    const q = parts[i];
-    if (q.life <= 0) { if (q.s) { partMesh.setMatrixAt(i, ZERO_M); q.s = 0; pd = true; } continue; }
-    q.life -= dt; q.v.y -= 9 * dt; q.v.multiplyScalar(1 - dt * 0.8);
-    q.p.addScaledVector(q.v, dt); q.r.x += dt * 5; q.r.y += dt * 7;
-    const sc = q.s * Math.min(1, q.life / q.max * 2.5);
-    tmpQ.setFromEuler(q.r);
-    tmpM.compose(q.p, tmpQ, tmpS.set(sc, sc, sc));
-    partMesh.setMatrixAt(i, tmpM); pd = true;
-    if (q.life <= 0) q.s = 1;
+  // score counter rolls up
+  if (shownScore !== score) {
+    shownScore += Math.ceil((score - shownScore) * Math.min(1, dt * 10));
+    $('score').textContent = shownScore.toLocaleString();
   }
-  if (pd) partMesh.instanceMatrix.needsUpdate = true;
 
-  renderer.render(scene, camera);
+  // background blocks drift
+  for (let i = 0; i < BGN; i++) {
+    const b = bgData[i], r = N * (3 + b.r * 4);
+    tmpV.copy(b.dir).multiplyScalar(r); tmpV.y += Math.sin(time * 0.4 + b.ph) * N * 0.15;
+    tmpQ.setFromEuler(new THREE.Euler(b.spin.x * time, b.spin.y * time, b.spin.z * time));
+    tmpM.compose(tmpV, tmpQ, tmpS.setScalar(b.s * N * 0.12));
+    bgBlocks.setMatrixAt(i, tmpM);
+  }
+  bgBlocks.instanceMatrix.needsUpdate = true;
+
+  // rings
+  for (const m of rings) {
+    if (!m.visible) continue;
+    m.userData.t += dt * 2.4;
+    const t = m.userData.t;
+    if (t >= 1) { m.visible = false; continue; }
+    m.scale.setScalar((0.2 + t * 1.6) * m.userData.size);
+    m.material.opacity = (1 - t) * (1 - t);
+  }
+
+  stepPool(sparks, dt);
+  stepPool(debris, dt);
+
+  composer.render();
   requestAnimationFrame(frame);
 }
 
@@ -623,5 +853,9 @@ buildLevel(level);
 show('start');
 updateHud(true);
 requestAnimationFrame(frame);
-window.__game = { pickAt: (x, y) => { const a = pick(x, y); return a ? a.id : -1; }, screenOf: i => { const a = arrows[i]; const v = root.localToWorld(v3(a.head.c2).multiplyScalar(0.5)); const f = v3(a.head.n).dot(camera.position.clone().normalize()); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, f]; }, arrows: () => arrows, tap: i => tapArrow(arrows[i]), firstBlock, start: startLevel, setLevel: l => { level = l; } };
+window.__game = { state: () => ({ winT, finished }),
+  screenOf: i => { const a = arrows[i]; const v = world(v3(a.head.c2).multiplyScalar(0.5)); const f = a.nV.dot(camera.position.clone().normalize()); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, f]; },
+  pickAt: (x, y) => { const a = pick(x, y); return a ? a.id : -1; },
+  arrows: () => arrows, tap: i => tapArrow(arrows[i]), firstBlock, start: startLevel, setLevel: l => { level = l; }
+};
 }
