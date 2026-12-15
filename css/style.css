@@ -240,6 +240,17 @@ details { margin: 14px 0 8px; }
 .uprow em { font-style: normal; color: var(--dim); font-size: 13px; display: block; }
 .sub { font-size: 15px; color: var(--dim); margin: 8px 0 2px; font-weight: 600; }
 .note { font-size: 13px; color: var(--hot2); font-weight: 500; margin: 0; }
+.kba { background: linear-gradient(135deg, #1f5c3a, #17452c); border-color: #e8c252; }
+.kba h4 { color: #fff1c2; }
+.kba h4 small { color: #e8c252; }
+.kba p { color: #d9e6d4; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw { width: 44px; height: 44px; border-radius: 10px; border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer; padding: 0; }
+.sw.on { border-color: #e8c252; box-shadow: 0 0 0 2px rgba(232, 194, 82, 0.45); }
+.sw:disabled { opacity: 0.45; cursor: default; }
+.sw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.lvls { display: flex; flex-wrap: wrap; gap: 6px; }
+.lvls .btn.cur { border-color: #e8c252; color: #f4e3a8; }
 .stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 15px; }
 .stats b { text-align: right; }
 .trials { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 10px; font-size: 15px; align-items: center; }

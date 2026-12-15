@@ -515,9 +515,9 @@
       this.fleet.splice(i, 1);
       this.active = Math.max(0, this.fleet.indexOf(cur));
     }
-    // paint schemes are free and can be swapped in the garage yard
+    // paint schemes are free and can be swapped at the workshop
     setLivery(v, i) {
-      if (!this.inGarage(v)) return;
+      if (!this.inShop(v)) return;
       const up = Object.assign({}, v.up, { livery: i });
       v.applyUpgrades(up);
       this.P.fleetEntry(v.id).up = up;
@@ -529,7 +529,7 @@
     fitUpgrade(v, slot, level) {
       const U = DR.UPGRADES[slot],
         P = this.P;
-      if (!this.inGarage(v) || P.rank < U.rank[level] || P.s.money < U.price[level]) return;
+      if (!this.inShop(v) || P.rank < U.rank[level] || P.s.money < U.price[level]) return;
       P.spend(U.price[level]);
       const up = Object.assign({}, v.up, { [slot]: level });
       v.applyUpgrades(up);
@@ -543,6 +543,52 @@
     inGarage(v) {
       const g = this.W.loc.garage;
       return Math.hypot(v.pos.x - g.x, v.pos.z - g.z) < g.pad;
+    }
+    // Khan Bahadar Autos: everything that changes a truck is done in this yard
+    inShop(v) {
+      const k = this.W.loc.kba;
+      return !!k && Math.hypot(v.pos.x - k.x, v.pos.z - k.z) < k.pad;
+    }
+    // suspension lift and tyre size: one level at a time, replacing what is fitted
+    fitMod(v, key, level) {
+      const M = DR.MODS[key],
+        P = this.P;
+      const cur = v.up[key] || 0;
+      if (!this.inShop(v) || level === cur || P.rank < M.rank[level]) return;
+      const cost = level > cur ? M.price[level] : 150;
+      if (P.s.money < cost) return;
+      P.spend(cost);
+      this.applyUp(v, { [key]: level });
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${M.levels[level]} fitted by Khan Bahadar Autos`, 'good');
+    }
+    // paint, roof colour and stripes
+    restyle(v, key, val) {
+      const P = this.P,
+        cost = DR.MOD_PRICE[key] || 0;
+      if (!this.inShop(v) || P.s.money < cost) return;
+      P.spend(cost);
+      const ch = { [key]: val };
+      if (key === 'paint') ch.livery = 0;
+      this.applyUp(v, ch);
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${key === 'stripes' ? (val ? 'stripes on' : 'stripes off') : key === 'roof' ? 'roof ' + DR.ROOFS[val].name.toLowerCase() : DR.PAINTS[val].name.toLowerCase() + ' paint'}`, 'good');
+    }
+    applyUp(v, ch) {
+      const up = Object.assign({}, v.up, ch);
+      v.applyUpgrades(up);
+      this.P.fleetEntry(v.id).up = up;
+      this.rebuildModel(v);
+      this.save();
+      this.menu.render();
+    }
+    setTarget(id) {
+      this.goal = id;
+      this.routeT = 0;
+    }
+    openShop() {
+      this.menu.tab = 'shop';
+      this.openMenu();
     }
 
     // ---------------- save ----------------
@@ -878,6 +924,12 @@
         v = this.v;
       if (this.trial) return { text: `${this.trial.def.title}: reach the ${L[this.trial.def.to].name}`, target: L[this.trial.def.to] };
       if (!v.owned) return { text: `Drive the ${v.base.name} to the ${L.garage.name}`, target: L.garage };
+      // a place picked from a menu ("show the way") leads until the truck gets there
+      if (this.goal) {
+        const l = L[this.goal];
+        if (l && Math.hypot(v.pos.x - l.x, v.pos.z - l.z) > l.r) return { text: `Drive to ${l.name}`, target: l };
+        this.goal = null;
+      }
       let c = P.tracked();
       // a loaded truck is steered to whichever contract wants its cargo
       if (v.cargo.n && !(c && c.type === 'deliver' && c.kind === v.cargo.kind)) {
@@ -921,6 +973,7 @@
         if (zone.service === 'full' && (v.damage > 0.5 || v.fuel < sp.fuelCap - 0.5 || v.mud > 0.25)) out.push({ id: 'service', text: `Repair & refuel ${DR.fmtMoney(this.serviceCost(v, true))}`, time: 1.6 });
         else if (zone.service && v.fuel < sp.fuelCap - 0.5) out.push({ id: 'refuel', text: `Refuel ${DR.fmtMoney(this.serviceCost(v, false))}`, time: 1.4 });
         if (c.n && c.kind === k) out.push({ id: 'unload', text: 'Unload', time: 0.9, unit: true, alt: true });
+        if (zone.shop && v.owned) out.push({ id: 'shop', text: 'Enter Khan Bahadar Autos', time: 0.2 });
         // one trial button at a time: the first without gold yet (the menu lists them all)
         const t = v.owned && P.trialsAt(zone.id).find((x) => P.s.medals[x.id] !== 0);
         if (t) out.push({ id: 'trial', t, text: `Trial: ${t.title}`, time: 0.3, alt: true });
@@ -991,6 +1044,9 @@
         this.hud.toast(`The ${a.veh.base.name} is low on fuel and battered. Nurse it to the ${this.W.loc.garage.name}.`, 'warn', 5000);
       } else if (a.id === 'trial') {
         this.startTrial(a.t);
+      } else if (a.id === 'shop') {
+        this.openShop();
+        return false;
       }
       this.save();
       return false;
@@ -1325,6 +1381,7 @@
           const c = this.P.tracked();
           if (this.trial) hi.push(this.trial.def.to);
           else if (!v.owned) hi.push('garage');
+          else if (this.goal) hi.push(this.goal);
           else if (c) {
             const loaded = v.cargo.n ? this.P.active().find((x) => x.type === 'deliver' && x.kind === v.cargo.kind) : null;
             if (loaded) hi.push(loaded.to);

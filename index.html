@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Deep Rut</title>
-<meta name="claude:search" content="Deep Rut is a 3D off-road mud trucking game for phones and desktop browsers. You run six original trucks, from a balloon-tyred swamp buggy and a soft-top 4x4 to a forestry tractor and an 8x8 log hauler, across a river valley with deep fords, bogs across the roads, a lake, steep logging roads and snowy mountain switchbacks, using AWD, diff lock, low gear and a winch. It has contracts to haul logs, stone, planks, fuel and crates, side jobs, a career with money, ranks, upgrades and paint schemes, timed runs with medals, hidden supply caches, achievements and changing rain. It has an overcast late-summer look with moving clouds, touch steering, pedals and per-truck engine sounds; similar to mud-truck simulators.">
+<meta name="claude:search" content="Deep Rut is a 3D off-road mud trucking game for phones and desktop browsers. You drive a detailed short-wheelbase 4x4 with working live axles, coil springs and dampers, plus five other trucks, across a river valley with fords, bogs, a lake, rounded granite domes, rock-step trails, mountain switchbacks and a narrow cliff ledge road, using AWD, diff lock, low range and a winch. A roadside workshop, Khan Bahadar Autos, fits lift kits, big tyres, lockers and paint. It has haulage contracts, a career, timed runs with medals, caches and changing rain; similar to mud-truck simulators.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1d17">
 <meta name="mobile-web-app-capable" content="yes">
@@ -81,10 +81,11 @@
     <div class="mside">
       <div class="mhead"><h2>Paused</h2><span id="mMoney" class="mmoney"></span><button id="bResume" class="btn primary">Resume</button></div>
       <div class="tabs" role="tablist">
-        <button role="tab" data-tab="jobs" class="on">Contracts</button><button role="tab" data-tab="garage">Garage</button><button role="tab" data-tab="records">Records</button><button role="tab" data-tab="settings">Settings</button>
+        <button role="tab" data-tab="jobs" class="on">Contracts</button><button role="tab" data-tab="garage">Garage</button><button role="tab" data-tab="shop">Workshop</button><button role="tab" data-tab="records">Records</button><button role="tab" data-tab="settings">Settings</button>
       </div>
       <div id="tab-jobs" class="tab"></div>
       <div id="tab-garage" class="tab hidden"></div>
+      <div id="tab-shop" class="tab hidden"></div>
       <div id="tab-records" class="tab hidden"></div>
       <div id="tab-settings" class="tab hidden">
         <div class="row seg" id="qualSeg"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
@@ -95,6 +96,8 @@
           <ul class="help">
             <li><b>Steer</b> with the slider at bottom left; <b>Gas</b> and <b>Brake</b> at bottom right. Press higher on a pedal for more power. Holding Brake when stopped reverses.</li>
             <li><b>AWD</b> drives the front axle too. <b>Diff lock</b> stops one slipping wheel from stealing all the power, but steers wider. Some trucks need the diff upgrade.</li>
+            <li><b>Khan Bahadar Autos</b>, just east of the depot, fits lift kits, bigger tyres, lockers, snorkels, engines and paint. Drive into the yard and press Enter Khan Bahadar Autos.</li>
+            <li><b>Eagle ledge</b> climbs from Upper cut to the radio mast on a shelf one truck wide. Use Low and AWD, take the hairpins wide and slow, and keep away from the open edge.</li>
             <li><b>Gear</b>: Auto, Low (slow and strong, less wheelspin) and Reverse.</li>
             <li><b>Winch</b> hooks the nearest tree or truck ahead. Hold <b>Reel in</b> and add gas.</li>
             <li>Spinning wheels dig you deeper and clog the tyres. Ease off, lock the diff, pick Low, or winch out. Rain makes everything softer.</li>

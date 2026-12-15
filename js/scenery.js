@@ -144,21 +144,27 @@
     return t;
   }
 
-  function signTexture(text, w, h) {
+  // painted boards: the default dark timber, or Khan Bahadar Autos' green and gold
+  const SIGN_STYLE = {
+    kba: { bg: '#1f5c3a', edge: '#e8c252', ink: '#fff1c2', size: 0.56 },
+    kba2: { bg: '#e8c252', edge: '#1f5c3a', ink: '#1d3a26', size: 0.46 },
+  };
+  function signTexture(text, w, h, style) {
+    const st = SIGN_STYLE[style] || { bg: '#2c2a22', edge: '#d8c79a', ink: '#efe6c8', size: 0.52 };
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const x = c.getContext('2d');
-    x.fillStyle = '#2c2a22';
+    x.fillStyle = st.bg;
     x.fillRect(0, 0, w, h);
-    x.strokeStyle = '#d8c79a';
+    x.strokeStyle = st.edge;
     x.lineWidth = 6;
     x.strokeRect(8, 8, w - 16, h - 16);
-    x.fillStyle = '#efe6c8';
-    x.font = `700 ${Math.round(h * 0.52)}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+    x.fillStyle = st.ink;
+    x.font = `700 ${Math.round(h * st.size)}px "Barlow Condensed", "Arial Narrow", sans-serif`;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.fillText(text, w / 2, h / 2 + 2);
+    x.fillText(text, w / 2, h / 2 + 2, w - 70);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
@@ -442,8 +448,8 @@
       scene.add(mesh);
       // signs
       const postMat = new THREE.MeshLambertMaterial({ color: 0x5a4632 });
-      const sign = (text, x, y, z, ry, w, gy) => {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.25), new THREE.MeshLambertMaterial({ map: signTexture(text, 512, 128), side: gy !== undefined ? THREE.DoubleSide : THREE.FrontSide }));
+      const sign = (text, x, y, z, ry, w, gy, style) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.25), new THREE.MeshLambertMaterial({ map: signTexture(text, 1024, 256, style), side: gy !== undefined ? THREE.DoubleSide : THREE.FrontSide }));
         m.position.set(x, y, z);
         m.rotation.y = ry;
         scene.add(m);
@@ -459,7 +465,7 @@
           }
         }
       };
-      for (const sg of W.signs) sign(sg.text, sg.x, sg.y, sg.z, sg.ry, sg.w, sg.gy);
+      for (const sg of W.signs) sign(sg.text, sg.x, sg.y, sg.z, sg.ry, sg.w, sg.gy, sg.style);
       // zone beacons
       const beam = beamTexture();
       for (const l of W.locations) {

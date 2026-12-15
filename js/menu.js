@@ -36,7 +36,7 @@
     return 'Carries ' + parts.join(', ');
   };
 
-  const LIVERIES = { hare: ['Forest green', 'Desert sand'], moose: ['Rust red', 'Olive drab'] };
+  const LIVERIES = { hare: ['Factory teal', 'Forest green', 'Desert sand'], moose: ['Rust red', 'Olive drab'] };
 
   class Menu {
     constructor(game) {
@@ -59,9 +59,10 @@
         b.classList.toggle('on', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      for (const id of ['jobs', 'garage', 'records', 'settings']) $('tab-' + id).classList.toggle('hidden', id !== this.tab);
+      for (const id of ['jobs', 'garage', 'shop', 'records', 'settings']) $('tab-' + id).classList.toggle('hidden', id !== this.tab);
       if (this.tab === 'jobs') this.jobs();
       else if (this.tab === 'garage') this.garage();
+      else if (this.tab === 'shop') this.shop();
       else if (this.tab === 'records') this.records();
       g.drawBigMap();
       const v = g.v;
@@ -176,13 +177,14 @@
           );
         if (v.owned)
           row.appendChild(
-            btn(this.sel === v ? 'Hide upgrades' : 'Upgrades', () => {
-              this.sel = this.sel === v ? null : v;
+            btn(v === g.v ? 'Workshop' : this.sel === v ? 'Hide upgrades' : 'Upgrades', () => {
+              if (v === g.v) this.tab = 'shop';
+              else this.sel = this.sel === v ? null : v;
               this.render();
             })
           );
         d.appendChild(row);
-        if (this.sel === v && v.owned) d.appendChild(this.upgrades(v));
+        if (this.sel === v && v.owned && v !== g.v) d.appendChild(this.upgrades(v));
         el.appendChild(d);
       }
       // dealer
@@ -205,14 +207,15 @@
         el.appendChild(d);
       }
     }
-    upgrades(v) {
+    upgrades(v, opts) {
+      opts = opts || {};
       const g = this.g,
         P = g.P;
       const box = h('div', 'tab');
-      const here = g.inGarage(v);
-      if (!here) box.appendChild(h('p', 'note', `Drive the ${v.base.name} into the ${g.W.loc.garage.name} yard to fit upgrades or repaint.`));
+      const here = g.inShop(v);
+      if (!here) box.appendChild(h('p', 'note', `Drive the ${v.base.name} into the Khan Bahadar Autos yard, just east of the depot, to fit upgrades or repaint.`));
       const liv = LIVERIES[v.base.id];
-      if (liv) {
+      if (liv && !opts.noLivery) {
         const cur = v.up.livery || 0;
         const row = h('div', 'uprow');
         const left = h('div', '', `Paint: ${liv[cur]}`);
@@ -242,6 +245,96 @@
         box.appendChild(row);
       }
       return box;
+    }
+
+    // ---------------- Khan Bahadar Autos ----------------
+    shop() {
+      const g = this.g,
+        P = g.P,
+        v = g.v;
+      const el = $('tab-shop');
+      el.textContent = '';
+      const head = h('div', 'gcard kba');
+      const t = h('h4', '', 'Khan Bahadar Autos');
+      t.appendChild(h('small', '', money(P.s.money)));
+      head.appendChild(t);
+      head.appendChild(h('p', '', 'Custom 4x4 workshop next to Pine Creek depot. Lift kits, big tyres, lockers, snorkels and paint, fitted while you wait.'));
+      el.appendChild(head);
+      const here = v.owned && g.inShop(v);
+      if (!v.owned) {
+        el.appendChild(h('p', 'note', `The ${v.base.name} is not yours yet. Recover it to the depot first.`));
+        return;
+      }
+      if (!here) {
+        el.appendChild(h('p', 'note', `Drive the ${v.base.name} into the Khan Bahadar Autos yard, just east of the depot, to have work done.`));
+        el.appendChild(btn('Show the way', () => {
+          g.setTarget && g.setTarget('kba');
+          g.closeMenu();
+        }));
+      }
+      const name = h('div', 'sub', `On the ramp: ${v.base.name}`);
+      el.appendChild(name);
+      // suspension and tyres
+      const box = h('div', 'gcard');
+      box.appendChild(h('h4', '', 'Suspension and tyres'));
+      for (const key of ['lift', 'size']) {
+        const M = DR.MODS[key],
+          cur = v.up[key] || 0;
+        box.appendChild(h('p', '', `${M.name}: ${M.levels[cur]}`));
+        const lv = h('div', 'lvls');
+        M.levels.forEach((nm, i) => {
+          const cost = i > cur ? M.price[i] : 150;
+          const locked = P.rank < M.rank[i];
+          const b = btn(i === cur ? nm : `${nm} · ${locked ? 'rank ' + M.rank[i] : money(cost)}`, () => g.fitMod(v, key, i), { disabled: i === cur || !here || locked || P.s.money < cost });
+          if (i === cur) b.classList.add('cur');
+          lv.appendChild(b);
+        });
+        box.appendChild(lv);
+      }
+      box.appendChild(h('p', 'note', 'A lift buys ground clearance and articulation but rolls more. Bigger tyres float in mud and climb rock; pair them with a lift.'));
+      el.appendChild(box);
+      // the old performance upgrades
+      const perf = h('div', 'gcard');
+      perf.appendChild(h('h4', '', 'Performance'));
+      perf.appendChild(this.upgrades(v, { noLivery: true }));
+      el.appendChild(perf);
+      // paint
+      const pb = h('div', 'gcard');
+      const pt = h('h4', '', 'Paint');
+      pt.appendChild(h('small', '', money(DR.MOD_PRICE.paint)));
+      pb.appendChild(pt);
+      const curPaint = v.up.paint || 0;
+      pb.appendChild(h('p', '', `Colour: ${DR.PAINTS[curPaint].name}`));
+      const sws = h('div', 'swatches');
+      DR.PAINTS.forEach((pn, i) => {
+        const b = h('button', 'sw' + (i === curPaint ? ' on' : ''));
+        b.style.background = pn.hex === null ? 'linear-gradient(135deg, #1d4b5c 50%, #e8e6df 50%)' : '#' + pn.hex.toString(16).padStart(6, '0');
+        b.title = b.ariaLabel = pn.name;
+        b.disabled = i === curPaint || !here || P.s.money < DR.MOD_PRICE.paint;
+        b.addEventListener('click', (e) => {
+          e.preventDefault();
+          g.restyle(v, 'paint', i);
+        });
+        sws.appendChild(b);
+      });
+      pb.appendChild(sws);
+      if (v.base.id === 'hare') {
+        const curRoof = v.up.roof || 0;
+        pb.appendChild(h('p', '', `Roof: ${DR.ROOFS[curRoof].name} · ${money(DR.MOD_PRICE.roof)}`));
+        const rr = h('div', 'lvls');
+        DR.ROOFS.forEach((r, i) => {
+          const b = btn(r.name, () => g.restyle(v, 'roof', i), { disabled: i === curRoof || !here || P.s.money < DR.MOD_PRICE.roof });
+          if (i === curRoof) b.classList.add('cur');
+          rr.appendChild(b);
+        });
+        pb.appendChild(rr);
+        const on = v.up.stripes !== 0;
+        const sr = h('div', 'uprow');
+        sr.appendChild(h('div', '', `Retro side stripes: ${on ? 'on' : 'off'}`));
+        sr.appendChild(btn(`${on ? 'Remove' : 'Add'} · ${money(DR.MOD_PRICE.stripes)}`, () => g.restyle(v, 'stripes', on ? 0 : 1), { disabled: !here || P.s.money < DR.MOD_PRICE.stripes }));
+        pb.appendChild(sr);
+      }
+      el.appendChild(pb);
     }
 
     // ---------------- records ----------------

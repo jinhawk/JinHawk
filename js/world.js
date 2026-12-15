@@ -32,6 +32,7 @@
     // produces: cargo kind loaded here. service: repair/refuel available.
     locations: [
       { id: 'garage', name: 'Pine Creek depot', x: 360, z: 650, pad: 20, r: 11, icon: 'D', produces: 'crates', service: 'full', parkYaw: 2.0 },
+      { id: 'kba', name: 'Khan Bahadar Autos', x: 410, z: 655, pad: 15, r: 9, icon: 'K', service: 'full', shop: true },
       { id: 'fuel', name: 'Ford fuel stop', x: 520, z: 560, pad: 16, r: 9, icon: 'F', produces: 'barrels', service: 'full' },
       { id: 'logyard', name: 'Upper cut', x: 330, z: 200, pad: 18, r: 10, icon: 'L', produces: 'logs' },
       { id: 'sawmill', name: 'River mill', x: 680, z: 600, pad: 20, r: 11, icon: 'M', produces: 'planks' },
@@ -61,6 +62,9 @@
       // Eagle ledge: a single-track shelf cut into the face above Upper cut, two tight hairpins
       // with a long drop on the open side, then a rocky ridge traverse to the radio mast
       { id: 'R14', type: 4, name: 'Eagle ledge', pts: [[330, 200], [352, 194], [384, 185], [403, 176], [398, 162], [350, 157], [302, 149], [279, 142], [283, 128], [330, 126], [376, 122], [402, 117], [426, 112], [446, 111], [468, 107], MAST] },
+      // the yard of Khan Bahadar Autos, with a way in from both valley roads
+      { id: 'R15', type: 1, pts: [[410, 655], [407, 641], [406, 629]] },
+      { id: 'R16', type: 1, pts: [[410, 655], [412, 670], [414, 684]] },
     ],
     // trail stretches strewn with rock steps (whole road)
     rocky: ['R10', 'R11'],
@@ -1133,6 +1137,46 @@
         C(-8.5, 0, 5, 0.32, 0.95, paintGreen, true),
         C(-9.2, 0, 5.6, 0.32, 0.95, rust, true),
       ];
+      // Khan Bahadar Autos: a whitewashed workshop open to the yard under a big painted board,
+      // a two-post lift inside, tyre stacks, oil drums and a parts rack
+      const kbaGreen = 0x1f5c3a,
+        kbaWhite = 0xd8d2c2,
+        liftRed = 0xb23a2a;
+      S.kba = [
+        B(11.6, 0, 0, 9.2, 0.06, 12.4, concrete),
+        B(16.1, 0, 0, 0.3, 5, 12.6, kbaWhite, true),
+        B(11.6, 0, -6.2, 9.2, 5, 0.3, kbaWhite, true),
+        B(11.6, 0, 6.2, 9.2, 5, 0.3, kbaWhite, true),
+        B(11.6, 0, -6.4, 9.2, 0.6, 0.12, kbaGreen),
+        B(11.6, 0, 6.4, 9.2, 0.6, 0.12, kbaGreen),
+        B(7.1, 4.2, 0, 0.35, 0.8, 12.6, kbaGreen),
+        B(11.6, 5, 0, 9.8, 0.25, 13.2, 0x4f5556),
+        B(7.15, 5.0, 0, 0.25, 2.5, 9.8, kbaGreen),
+        C(7.2, 0, -6.2, 0.18, 5, kbaGreen, true),
+        C(7.2, 0, 6.2, 0.18, 5, kbaGreen, true),
+        // two-post lift with its arms
+        B(11.4, 0, -2.1, 0.32, 3.4, 0.32, liftRed, true),
+        B(11.4, 0, 2.1, 0.32, 3.4, 0.32, liftRed, true),
+        B(11.4, 3.3, 0, 0.3, 0.3, 4.5, liftRed),
+        B(11.4, 0.5, -1.4, 1.6, 0.08, 0.16, 0x3a3c3a),
+        B(11.4, 0.5, 1.4, 1.6, 0.08, 0.16, 0x3a3c3a),
+        // workbench and parts rack along the back wall
+        B(15.2, 0, -3.5, 1.2, 0.95, 3.2, 0x5a4a38, true),
+        B(15.5, 0, 3.2, 0.7, 2.6, 3.6, 0x55606a, true),
+        B(15.5, 0.9, 3.2, 0.72, 0.06, 3.62, 0x2d3136),
+        B(15.5, 1.8, 3.2, 0.72, 0.06, 3.62, 0x2d3136),
+        // tyre stacks and drums in the yard
+        C(5.5, 0, -9.5, 0.48, 0.28, 0x1a1a18, true),
+        C(5.5, 0.28, -9.5, 0.48, 0.28, 0x1a1a18, false),
+        C(5.5, 0.56, -9.5, 0.48, 0.28, 0x1a1a18, false),
+        C(5.5, 0.84, -9.5, 0.48, 0.28, 0x1a1a18, false),
+        C(6.6, 0, -10.4, 0.48, 0.28, 0x1a1a18, true),
+        C(6.6, 0.28, -10.4, 0.48, 0.28, 0x1a1a18, false),
+        C(8.6, 0, 8.4, 0.32, 0.95, 0x2b4f8a, true),
+        C(9.4, 0, 9.0, 0.32, 0.95, kbaGreen, true),
+        C(8.2, 0, 9.3, 0.32, 0.95, paintRed, true),
+        B(-9.5, 0, -8.5, 2.2, 2.4, 4.2, 0x8a7a55, true),
+      ];
       // Ford fuel stop: twin tanks on cradles, pump island under a canopy, a booth
       S.fuel = [
         C(-4, 1.4, 12, 1.25, 7, 0xa49f92, true, 'x'),
@@ -1257,13 +1301,18 @@
         lumber: ['NORTH CAMP', 13.75, 2.1, -6, -Math.PI / 2, 3.6],
         quarry: ['STONE PIT', -15, 2.0, -6.35, 0, 3.2],
         relay: ['RADIO MAST', 5, 2.0, -5.15, 0, 3.2],
+        kba: ['KHAN BAHADAR AUTOS', 6.99, 6.25, 0, -Math.PI / 2, 9.4, 'kba'],
       };
       this.signs = [];
       for (const id in SIGNS) {
         const l = this.loc[id],
-          [text, x, y, z, ry, w] = SIGNS[id];
-        this.signs.push({ text, x: l.x + x, y: l.y + y, z: l.z + z, ry, w });
+          [text, x, y, z, ry, w, style] = SIGNS[id];
+        this.signs.push({ text, x: l.x + x, y: l.y + y, z: l.z + z, ry, w, style });
       }
+      // the workshop's side board faces the valley road, with what they do
+      const kb = this.loc.kba;
+      this.signs.push({ text: 'KHAN BAHADAR AUTOS', x: kb.x + 11.6, y: kb.y + 3.7, z: kb.z - 6.42, ry: Math.PI, w: 8.2, style: 'kba' });
+      this.signs.push({ text: '4x4  LIFT KITS  TYRES  PAINT', x: kb.x + 11.6, y: kb.y + 2.3, z: kb.z - 6.42, ry: Math.PI, w: 6.4, style: 'kba2' });
       // warning board where Eagle ledge leaves the yard
       const ledge = this.roads.find((r) => r.type === 4);
       if (ledge) {

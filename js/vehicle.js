@@ -360,6 +360,32 @@
   };
   DR.VEHICLE_ORDER = ['otter', 'hare', 'badger', 'beaver', 'moose', 'bear'];
 
+  // Modifications at Khan Bahadar Autos: suspension lift and tyre size change the physics;
+  // paint, roof and stripes are looks only
+  DR.MODS = {
+    lift: { name: 'Suspension lift', levels: ['Stock height', '+5 cm lift', '+10 cm lift'], price: [0, 800, 1700], rank: [1, 1, 2], lift: [0, 0.05, 0.1] },
+    size: { name: 'Tyre size', levels: ['Stock size', 'Oversize (+6%)', 'Monster (+12%)'], price: [0, 1200, 2700], rank: [1, 2, 3], scale: [1, 1.06, 1.12] },
+  };
+  DR.PAINTS = [
+    { name: 'Factory', hex: null },
+    { name: 'Forest green', hex: 0x4e5d3c },
+    { name: 'Desert sand', hex: 0xb59b6a },
+    { name: 'Signal red', hex: 0x9c2a22 },
+    { name: 'Safari orange', hex: 0xc8641e },
+    { name: 'Royal blue', hex: 0x23407a },
+    { name: 'Sky blue', hex: 0x5f8fb0 },
+    { name: 'Glacier white', hex: 0xd9d8d2 },
+    { name: 'Midnight black', hex: 0x1c1d1f },
+    { name: 'Olive drab', hex: 0x55542f },
+  ];
+  DR.ROOFS = [
+    { name: 'White', v: null },
+    { name: 'Body colour', v: 'body' },
+    { name: 'Black', v: 0x1a1b1c },
+    { name: 'Sand', v: 0xcbb88f },
+  ];
+  DR.MOD_PRICE = { paint: 450, roof: 250, stripes: 150 };
+
   // Upgrades fitted at the garage
   DR.UPGRADES = {
     tires: { name: 'Tyres', levels: ['All-terrain', 'Mud-terrain', 'Extreme mud'], price: [0, 900, 2200], rank: [1, 1, 3] },
@@ -401,6 +427,29 @@
     }
     if (up.diff) sp.diffLock = true;
     sp.livery = up.livery || 0;
+    // lift kit: longer springs raise the body (more clearance, a higher centre of mass)
+    const lift = up.lift ? DR.MODS.lift.lift[up.lift] || 0 : 0;
+    if (lift) {
+      sp.mountY = (sp.mountY || 0) + lift;
+      for (const a of sp.axles) if (a.y !== undefined) a.y += lift;
+      sp.restLen += lift * 0.6;
+      for (const c of sp.chassis) if (c[1] > 1.0) c[1] += lift;
+    }
+    // bigger tyres: taller sidewalls over the same wheels, a wider footprint in the mud
+    const ts = up.size ? DR.MODS.size.scale[up.size] || 1 : 1;
+    if (ts !== 1) {
+      sp.wheelR *= ts;
+      for (const a of sp.axles) if (a.r) a.r *= ts;
+      sp.Iw *= ts * ts;
+      sp.area *= ts;
+      sp.mudGrip *= 1 + (ts - 1) * 0.8;
+      sp.top *= ts;
+    }
+    const look = {};
+    if (up.paint) look.paint = DR.PAINTS[up.paint] ? DR.PAINTS[up.paint].hex : null;
+    if (up.roof !== undefined && DR.ROOFS[up.roof]) look.roof = DR.ROOFS[up.roof].v;
+    if (up.stripes === 0) look.stripes = false;
+    sp.mods = { look };
     return sp;
   };
   // which upgrade slots make sense for a vehicle
