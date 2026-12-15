@@ -391,6 +391,30 @@
       }
       const reed = reedTemplate(),
         snag = snagTemplate();
+      // deadfall: a unit log along x (bark sides, pale cut ends), scaled per log
+      const logGeo = (() => {
+        const g = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
+        g.rotateZ(Math.PI / 2);
+        const P = g.attributes.position,
+          N = g.attributes.normal;
+        const col = new Float32Array(P.count * 3);
+        const bark = DR.col(0x4a3a2a),
+          wood = DR.col(0xb59a6e);
+        for (let v = 0; v < P.count; v++) {
+          const end = Math.abs(N.getX(v)) > 0.7;
+          const c = end ? wood : bark;
+          const k = 0.85 + DR.hash2(v, 3) * 0.3;
+          col[v * 3] = c.r * k;
+          col[v * 3 + 1] = c.g * k;
+          col[v * 3 + 2] = c.b * k;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        return g;
+      })();
+      for (const lg of W.logs || []) {
+        const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, lg.yaw - Math.PI / 2, (DR.hash2((lg.x * 7) | 0, (lg.z * 7) | 0) - 0.5) * 0.12));
+        put(lg.x, lg.z, { geo: logGeo, m: new THREE.Matrix4().compose(new THREE.Vector3(lg.x, lg.y, lg.z), qq, new THREE.Vector3(lg.len, lg.r, lg.r)), color: lg.twig ? new THREE.Color(0.9, 0.85, 0.8) : null });
+      }
       for (const rd of W.reeds || []) {
         q.setFromAxisAngle(up, rd.rot);
         put(rd.x, rd.z, { geo: reed, m: new THREE.Matrix4().compose(new THREE.Vector3(rd.x, rd.y, rd.z), q.clone(), new THREE.Vector3(rd.s, rd.s, rd.s)), color: null });

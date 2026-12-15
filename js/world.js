@@ -1335,6 +1335,41 @@
           }
         }
       }
+      // deadfall along the forest roads: fallen trunks and broken branches beside the track, and
+      // now and then a log lying right across a trail that the wheels have to climb
+      this.logs = [];
+      for (const road of this.roads) {
+        if (road.type === 4) continue;
+        const hw = road.type === 1 ? 2.05 : road.type === 2 ? 1.3 : 1.95;
+        let s = 12 + r() * 20,
+          i = 0;
+        const P = road.path;
+        while (s < road.length - 12) {
+          while (i < P.length - 1 && P[i].s < s) i++;
+          const p = P[i];
+          s += 9 + r() * 22;
+          if (this.desertAt(p.x, p.z) > 0.2 || T.height(p.x, p.z) < this.waterAt(p.x, p.z) + 0.2) continue;
+          if (this.locations.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < l.pad + 6)) continue;
+          const yaw = Math.atan2(p.tx, p.tz);
+          const across = road.type === 2 && r() < 0.35;
+          const len = across ? 3.2 + r() * 1.5 : 2 + r() * 4.5,
+            lr = across ? 0.13 + r() * 0.07 : 0.1 + r() * 0.2;
+          let lat = 0;
+          if (!across) lat = (r() < 0.5 ? -1 : 1) * (hw + 0.9 + r() * 3.5);
+          const x = p.x - p.tz * lat,
+            z = p.z + p.tx * lat;
+          const ly = across ? yaw + Math.PI / 2 + (r() - 0.5) * 0.4 : yaw + (r() - 0.5) * 1.4;
+          if (across) this.bump(x, z, len * 0.5, lr * 1.9, ly + Math.PI / 2, lr * 1.5, 0.6, T.matAt(x, z));
+          this.logs.push({ x, y: T.height(x, z) + lr * (across ? 0.55 : 0.75), z, len, r: lr, yaw: ly, across });
+          // broken branches scattered around it
+          for (let q = 0; q < 2 + r() * 3; q++) {
+            const bl = (r() < 0.5 ? -1 : 1) * (hw + 0.4 + r() * 4);
+            const bx = p.x - p.tz * bl + (r() - 0.5) * 3,
+              bz = p.z + p.tx * bl + (r() - 0.5) * 3;
+            this.logs.push({ x: bx, y: T.height(bx, bz) + 0.04, z: bz, len: 0.8 + r() * 1.4, r: 0.03 + r() * 0.03, yaw: r() * 6.283, twig: true });
+          }
+        }
+      }
       T.H0 = Float32Array.from(T.H);
       // bushes (no collision)
       const bs = 6;
