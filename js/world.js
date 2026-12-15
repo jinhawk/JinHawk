@@ -850,7 +850,7 @@
       for (let k = S + 1; k < nT - S - 1; k++) {
         if (roadT[k] !== 4 || roadW[k] > 0.6 || roadW[k] <= 0) continue;
         const sl = Math.hypot(H[k + 1] - H[k - 1], H[k + S] - H[k - S]) / (2 * CELL);
-        if (sl > 0.75) T.mat[k] = M.ROCK;
+        if (sl > 0.75) T.mat[k] = this.desertM && this.desertM[k] > 0.4 ? M.REDROCK : M.ROCK;
       }
       // rock steps: rounded humps that the wheels climb one at a time, so the axles twist.
       // Along the whole ledge, and on the rocky trails
@@ -1030,30 +1030,36 @@
         }
         kept.push(p);
         p.level = lo - 0.05;
-        const i0 = Math.max(1, Math.floor((p.x - p.R) / CELL)),
-          i1 = Math.min(T.N - 1, Math.ceil((p.x + p.R) / CELL));
-        const j0 = Math.max(1, Math.floor((p.z - p.R) / CELL)),
-          j1 = Math.min(T.N - 1, Math.ceil((p.z + p.R) / CELL));
-        for (let j = j0; j <= j1; j++)
-          for (let i = i0; i <= i1; i++) {
-            const k = j * S + i;
-            const e = this.pondE(p, i * CELL, j * CELL);
-            if (e < 1) {
-              const bottom = p.level - p.depth * Math.pow(1 - e * e, 0.6) - 0.04;
-              // ramp up to the bank instead of leaving a step where the ground is higher
-              H[k] = Math.min(H[k], DR.lerp(bottom, H[k], DR.smooth(0.5, 1, e)));
-              T.mat[k] = p.depth > 0.66 && e < 0.5 && p.road ? M.DEEP : M.MUD;
-              T.wet[k] = 255;
-            } else if (e < 1.16) {
-              H[k] = Math.max(H[k], p.level + 0.035 + (e - 1) * 0.15);
-              if (T.mat[k] !== M.ROCK) T.mat[k] = M.MUD;
-              T.wet[k] = Math.max(T.wet[k], 170);
-            }
-          }
-        p.y = p.level;
+        this.carvePond(p);
       }
       this.ponds = kept;
       T.H0 = Float32Array.from(H);
+    }
+    carvePond(p) {
+      const T = this.T,
+        S = T.S,
+        H = T.H;
+      const i0 = Math.max(1, Math.floor((p.x - p.R) / CELL)),
+        i1 = Math.min(T.N - 1, Math.ceil((p.x + p.R) / CELL));
+      const j0 = Math.max(1, Math.floor((p.z - p.R) / CELL)),
+        j1 = Math.min(T.N - 1, Math.ceil((p.z + p.R) / CELL));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const k = j * S + i;
+          const e = this.pondE(p, i * CELL, j * CELL);
+          if (e < 1) {
+            const bottom = p.level - p.depth * Math.pow(1 - e * e, 0.6) - 0.04;
+            // ramp up to the bank instead of leaving a step where the ground is higher
+            H[k] = Math.min(H[k], DR.lerp(bottom, H[k], DR.smooth(0.5, 1, e)));
+            T.mat[k] = p.swamp ? (p.road ? M.MUD : M.DEEP) : p.depth > 0.66 && e < 0.5 && p.road ? M.DEEP : M.MUD;
+            T.wet[k] = 255;
+          } else if (e < 1.16) {
+            H[k] = Math.max(H[k], p.level + 0.035 + (e - 1) * 0.15);
+            if (T.mat[k] !== M.ROCK) T.mat[k] = M.MUD;
+            T.wet[k] = Math.max(T.wet[k], 170);
+          }
+        }
+      p.y = p.level;
     }
 
     // ---------- colliders ----------
@@ -1114,9 +1120,9 @@
       return best;
     }
 
-    // Swamps: shallow black water over deep mud, mossy hummocks, reeds and dead trees. They are
-    // registered as ponds, so water, buoyancy and the intake work as anywhere else; a road through
-    // one stays a little firmer and shallower than the bog around it.
+    // Swamps: a fen of sodden deep mud and mossy hummocks, dotted with small pools of black
+    // water (some right across the trail), reeds and dead trees. Each pool keeps its own level,
+    // so a fen can lie on sloping ground.
     genSwamps() {
       const T = this.T,
         S = T.S,
@@ -1127,73 +1133,88 @@
       this.swamps = [];
       this.reeds = [];
       this.snags = [];
+      const inEll = (sw, rad, ang) => {
+        const al = Math.cos(ang) * sw.a * rad,
+          lat = Math.sin(ang) * sw.b * rad;
+        return [sw.x + al * sw.tx - lat * sw.tz, sw.z + al * sw.tz + lat * sw.tx];
+      };
       for (const [x, z, a, b, hd] of PLAN.swamps) {
-        const sw = { x, z, tx: Math.sin(hd), tz: Math.cos(hd), a, b, depth: 0.55, road: false, swamp: true };
-        sw.R = Math.max(a, b) * 1.3 + 3;
-        let sum = 0;
-        for (let q = 0; q < 40; q++) {
-          const ang = (q / 40) * Math.PI * 2;
-          const al = Math.cos(ang) * a,
-            lat = Math.sin(ang) * b;
-          sum += T.height(x + al * sw.tx - lat * sw.tz, z + al * sw.tz + lat * sw.tx);
-        }
-        sw.level = sum / 40 - 0.15;
-        const i0 = Math.max(1, Math.floor((x - sw.R) / CELL)),
-          i1 = Math.min(T.N - 1, Math.ceil((x + sw.R) / CELL));
-        const j0 = Math.max(1, Math.floor((z - sw.R) / CELL)),
-          j1 = Math.min(T.N - 1, Math.ceil((z + sw.R) / CELL));
+        const sw = { x, z, tx: Math.sin(hd), tz: Math.cos(hd), a, b, swamp: true };
+        this.swamps.push(sw);
+        const R = Math.max(a, b) * 1.3 + 2;
+        const i0 = Math.max(1, Math.floor((x - R) / CELL)),
+          i1 = Math.min(T.N - 1, Math.ceil((x + R) / CELL));
+        const j0 = Math.max(1, Math.floor((z - R) / CELL)),
+          j1 = Math.min(T.N - 1, Math.ceil((z + R) / CELL));
         for (let j = j0; j <= j1; j++)
           for (let i = i0; i <= i1; i++) {
             const px = i * CELL,
               pz = j * CELL,
               k = j * S + i;
             const e = this.pondE(sw, px, pz);
+            if (e >= 1.25) continue;
+            const t = DR.smooth(0.85, 1.25, e);
             const onRoad = T.rlat[k] !== -128;
-            if (e < 1) {
-              const hum = n2(px / 3.7 + x, pz / 3.7) + n(px / 9, pz / 9) * 0.5;
-              if (onRoad) {
-                H[k] = sw.level - 0.3 - Math.max(0, n(px / 2.2, pz / 2.2)) * 0.08;
-                T.mat[k] = M.MUD;
-              } else if (hum > 0.42 && e < 0.92) {
-                H[k] = sw.level + 0.04 + (hum - 0.42) * 0.9;
-                T.mat[k] = hum > 0.62 ? M.GRASS : M.MOSS;
-              } else {
-                H[k] = sw.level - 0.3 - 0.38 * (1 - e * e) * (0.6 + 0.4 * n(px / 5, pz / 5));
-                T.mat[k] = M.DEEP;
-              }
-              T.wet[k] = 255;
-            } else if (e < 1.4) {
-              // a soggy rim just above the water, so the edge never shows a step of water
-              const t = (e - 1) / 0.4;
-              if (H[k] < sw.level + 0.06 + t * 0.2) H[k] = sw.level + 0.06 + t * 0.2;
-              if (!onRoad && t < 0.6 && T.mat[k] !== M.ROCK) T.mat[k] = M.MUD;
-              T.wet[k] = Math.max(T.wet[k], (1 - t) * 255);
+            const hum = n2(px / 3.7 + x, pz / 3.7) + n(px / 9, pz / 9) * 0.5;
+            const near = this.roadDist(px, pz) < 3.2;
+            if (onRoad || near) {
+              // the trail and its shoulders: soft, wet mud, not bottomless
+              H[k] -= (onRoad ? 0.1 : 0.16) * (1 - t);
+              if (t < 0.7) T.mat[k] = M.MUD;
+            } else if (hum > 0.45) {
+              H[k] += (hum - 0.45) * 0.7 * (1 - t);
+              if (t < 0.8) T.mat[k] = hum > 0.66 ? M.GRASS : M.MOSS;
+            } else {
+              H[k] -= (0.18 + 0.12 * n(px / 4, pz / 4)) * (1 - t);
+              if (t < 0.7) T.mat[k] = M.DEEP;
+              else if (t < 0.95 && T.mat[k] !== M.ROCK) T.mat[k] = M.MUD;
             }
+            T.wet[k] = Math.max(T.wet[k], (1 - t) * 255);
           }
-        this.ponds.push(sw);
-        this.swamps.push(sw);
-        // reeds through the shallows and round the edge
-        const nr = Math.round(a * b * 0.3);
-        for (let q = 0; q < nr; q++) {
-          const ang = r() * 6.283,
-            rad = Math.sqrt(r()) * 1.2;
-          const al = Math.cos(ang) * a * rad,
-            lat = Math.sin(ang) * b * rad;
-          const px = x + al * sw.tx - lat * sw.tz,
-            pz = z + al * sw.tz + lat * sw.tx;
-          const e = this.pondE(sw, px, pz);
-          if (e > 1.15 || this.roadDist(px, pz) < 2.6) continue;
-          this.reeds.push({ x: px, y: T.height(px, pz), z: pz, s: 0.7 + r() * 0.7, rot: r() * 6.283 });
+        // pools of black water
+        const want = Math.round((a * b) / 50);
+        let made = 0;
+        for (let tries = 0; made < want && tries < want * 8; tries++) {
+          const [px, pz] = inEll(sw, Math.sqrt(r()) * 0.88, r() * 6.283);
+          const pr = 2.2 + r() * 3.4,
+            ang = r() * Math.PI;
+          // a pool either lies across the trail (shallow, firm-ish) or keeps clear of it
+          const rd = this.roadDist(px, pz);
+          const onTrail = rd < 1.2;
+          if (!onTrail && rd < pr * 1.6 + 1.5) continue;
+          const p = { x: px, z: pz, tx: Math.sin(ang), tz: Math.cos(ang), a: pr * (1 + r() * 0.6), b: pr, depth: onTrail ? 0.26 + r() * 0.14 : 0.4 + r() * 0.3, road: onTrail, swamp: true };
+          p.R = Math.max(p.a, p.b) * 1.25 + 1.5;
+          if (this.ponds.some((o) => Math.hypot(o.x - px, o.z - pz) < (o.R || 4) + p.a * 0.8)) continue;
+          let lo = 1e9;
+          for (let q = 0; q < 32; q++) {
+            const an = (q / 32) * Math.PI * 2;
+            const al = Math.cos(an) * p.a * 1.12,
+              lat = Math.sin(an) * p.b * 1.12;
+            lo = Math.min(lo, T.height(px + al * p.tx - lat * p.tz, pz + al * p.tz + lat * p.tx));
+          }
+          // a pool on the trail floods it to a fixed depth; others fill to their lowest rim
+          p.level = onTrail ? T.height(px, pz) + 0.03 : lo - 0.04;
+          this.carvePond(p);
+          this.ponds.push(p);
+          made++;
+          // reeds crowd the edges of the pools
+          for (let q = 0; q < 3 + pr; q++) {
+            const an = r() * 6.283,
+              rr = 0.85 + r() * 0.4;
+            const qx = px + Math.cos(an) * p.a * rr * p.tx - Math.sin(an) * p.b * rr * p.tz,
+              qz = pz + Math.cos(an) * p.a * rr * p.tz + Math.sin(an) * p.b * rr * p.tx;
+            if (this.roadDist(qx, qz) < 2.6) continue;
+            this.reeds.push({ x: qx, y: T.height(qx, qz), z: qz, s: 0.7 + r() * 0.7, rot: r() * 6.283 });
+          }
         }
-        // dead trees standing in the water: grey, branchless, some leaning
-        const ns = Math.round((a * b) / 70);
-        for (let q = 0; q < ns; q++) {
-          const ang = r() * 6.283,
-            rad = Math.sqrt(r()) * 0.9;
-          const al = Math.cos(ang) * a * rad,
-            lat = Math.sin(ang) * b * rad;
-          const px = x + al * sw.tx - lat * sw.tz,
-            pz = z + al * sw.tz + lat * sw.tx;
+        // reeds over the sodden ground, dead trees standing in it
+        for (let q = 0; q < Math.round(a * b * 0.12); q++) {
+          const [px, pz] = inEll(sw, Math.sqrt(r()) * 1.15, r() * 6.283);
+          if (this.roadDist(px, pz) < 2.6) continue;
+          this.reeds.push({ x: px, y: T.height(px, pz), z: pz, s: 0.6 + r() * 0.7, rot: r() * 6.283 });
+        }
+        for (let q = 0; q < Math.round((a * b) / 70); q++) {
+          const [px, pz] = inEll(sw, Math.sqrt(r()) * 0.9, r() * 6.283);
           if (this.roadDist(px, pz) < 4) continue;
           const h = T.height(px, pz);
           const snag = { x: px, y: h, z: pz, s: 0.7 + r() * 0.6, lean: (r() - 0.5) * 0.5, rot: r() * 6.283 };
@@ -1201,6 +1222,7 @@
           this.addCollider({ type: 0, x: px, z: pz, y: h - 1, h: 6 * snag.s, r: 0.18 * snag.s, anchor: true, tree: { x: px, y: h, z: pz, t: 0, s: snag.s * 0.6 } });
         }
       }
+      T.H0 = Float32Array.from(H);
     }
 
     genForest() {
@@ -1291,6 +1313,8 @@
           const wl = this.waterAt(p.x, p.z),
             h0 = T.height(p.x, p.z);
           if (h0 > wl - 0.06) continue;
+          // only the river and lake crossings, not puddles and fen pools
+          if (this.riverDist(p.x, p.z) > this.riverW(p.x, p.z) + 3 && this.lakeDist(p.x, p.z).d > 3) continue;
           next = p.s + 1.3 + r() * 1.2;
           const red = this.desertAt(p.x, p.z) > 0.4;
           for (let c = 0; c < 2; c++) {
@@ -1300,16 +1324,18 @@
           }
           if (r() < 0.55) {
             const sd = r() < 0.5 ? -1 : 1;
-            const lat = sd * (2.4 + r() * 4.5);
+            const s = 0.3 + r() * r() * 0.9;
+            const hw = road.type === 1 ? 2.05 : road.type === 2 ? 1.3 : 1.9;
+            const lat = sd * (hw + s + 0.6 + r() * 4);
             const x = p.x - p.tz * lat,
               z = p.z + p.tx * lat;
-            const s = 0.3 + r() * r() * 0.9;
             const h = T.height(x, z);
             this.rocks.push({ x, y: h - 0.25 * s, z, s, rot: r() * 6.283, v: (r() * 3) | 0, red, wet: true });
             if (s > 0.6) this.addCollider({ type: 1, x, y: h - 0.2 * s, z, r: s * 0.95 });
           }
         }
       }
+      T.H0 = Float32Array.from(T.H);
       // bushes (no collision)
       const bs = 6;
       const BG = Math.floor(SIZE / bs);
