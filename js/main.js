@@ -378,6 +378,7 @@
       this.clods = new DR.MudClods(this.scene, this.qName === 'high' ? 420 : this.qName === 'medium' ? 260 : 150, W);
       this.tracks = new DR.TyreTracks(this.scene, this.qName === 'high' ? 4000 : this.qName === 'medium' ? 2800 : 1500);
       this.rope = new DR.Rope(this.scene);
+      this.strap = new DR.Strap(this.scene);
       this.cam = new CamCtl(this.camera, W);
       this.cam.yaw = 2.3;
       this.input.camDrag = (dx, dy) => this.cam.drag(dx, dy);
@@ -1026,6 +1027,22 @@
         if (o === v || o.owned) continue;
         if (o.pos.distanceTo(v.pos) < v.spec.bound + o.spec.bound + 4) out.push({ id: 'take', veh: o, text: `Take the wheel: ${o.base.name}`, time: 0.5 });
       }
+      // tow strap: hook any truck whose recovery point is within reach of one of ours
+      if (v.tow) out.unshift({ id: 'untow', text: `Unhook strap: ${v.tow.veh.base.name.split(' ')[0]}`, time: 0.4 });
+      else {
+        for (const o of this.fleet) {
+          if (o === v || o.towedBy || o.pos.distanceTo(v.pos) > v.spec.size[2] / 2 + o.spec.size[2] / 2 + 9) continue;
+          let near = false;
+          for (const a of v.towPoints()) {
+            const wa = v.toWorld(a, this._ta || (this._ta = new V3()));
+            for (const b of o.towPoints()) if (wa.distanceTo(o.toWorld(b, this._tb || (this._tb = new V3()))) < 9) near = true;
+          }
+          if (near) {
+            out.unshift({ id: 'tow', veh: o, text: `Tow strap: ${o.base.name.split(' ')[0]}`, time: 0.6 });
+            break;
+          }
+        }
+      }
       if (zone) {
         const c = v.cargo;
         if (c.n && P.wanted(c.kind, zone.id) > 0) out.push({ id: 'deliver', text: `Deliver ${kindName(c.kind)} (${Math.min(c.n, P.wanted(c.kind, zone.id))})`, time: 1.1, unit: true });
@@ -1109,6 +1126,15 @@
         this.startTrial(a.t);
       } else if (a.id === 'shop') {
         this.openShop();
+        return false;
+      } else if (a.id === 'tow') {
+        const o = v.attachTow([a.veh]);
+        if (o) this.hud.toast(`Strap hooked to the ${o.base.name}. Drive away gently: take up the slack, then pull.`, 'good', 4500);
+        else this.hud.toast('Move closer: the strap reaches 9 m', 'warn');
+        return false;
+      } else if (a.id === 'untow') {
+        v.dropTow();
+        this.hud.toast('Tow strap unhooked', 'good');
         return false;
       }
       this.save();
@@ -1259,6 +1285,11 @@
       while (this.events.length) {
         const e = this.events.shift();
         if (e === 'rope') this.hud.toast('Winch cable slipped off', 'warn');
+        if (e === 'strap') {
+          this.hud.toast('The tow strap snapped! Hook it again and take up the slack gently.', 'warn', 4500);
+          this.audio.thud && this.audio.thud(4);
+          this.cam.shake = Math.max(this.cam.shake, 0.6);
+        }
       }
       this.saveT += dt;
       if (this.saveT > 20) {
@@ -1284,7 +1315,20 @@
         const near = settleAll || Math.abs(o.pos.x - act.pos.x) + Math.abs(o.pos.z - act.pos.z) < 160;
         if (!near) continue;
         if (!(o.awake || o.towedBy || o.winch || settleAll)) continue;
-        o.step(dt, o.towedBy ? towed : idle);
+        let c = idle;
+        if (o.towedBy) {
+          c = o._towCtl || (o._towCtl = { gas: 0, brake: 0, steer: 0, off: true, neutral: true });
+          const tw = o.towedBy.tow;
+          if (tw && tw.veh === o) {
+            // the towed truck's wheels follow the strap: front hook steers ahead, rear hook steers backwards
+            const hp = o.towedBy.toWorld(tw.a, this._tv || (this._tv = new V3()));
+            const want = Math.atan2(hp.x - o.pos.x, hp.z - o.pos.z);
+            const rear = tw.b[2] < 0;
+            const da = wrapA(want - o.yaw() - (rear ? Math.PI : 0));
+            c.steer = DR.clamp((rear ? 1.6 : -1.6) * da, -1, 1);
+          } else c = towed;
+        }
+        o.step(dt, c);
         if (o.vel.lengthSq() < 0.004 && o.angVel.lengthSq() < 0.004 && !o.towedBy) {
           o.still += dt;
           if (o.still > 1.5) o.awake = 0;
@@ -1538,6 +1582,7 @@
         }
       }
       this.rope.update(v, this.hintAnchor, this.t);
+      this.strap.update(this.fleet);
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.audio.horn(run && this.input.horn);
       this.hudT -= dt;

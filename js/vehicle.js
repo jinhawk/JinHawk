@@ -1141,6 +1141,39 @@
         if (dist > sp.winch.range * 1.6) this.dropWinch(true);
       }
 
+      // ---------- tow strap ----------
+      // a stretchy strap between two recovery points: slack until it straightens, then it pulls
+      // both trucks together; a hard snatch breaks it
+      if (this.tow) {
+        const tw = this.tow;
+        const ap = this.toWorld(tw.a, tA);
+        tw.veh.toWorld(tw.b, tW);
+        tB.subVectors(tW, ap);
+        const dist = tB.length();
+        tB.divideScalar(dist || 1);
+        const stretch = dist - tw.len;
+        tw.tension = 0;
+        if (stretch > 0) {
+          // a recovery strap stretches like a bungee: springy and well damped, scaled to the pair
+          const m2 = tw.veh.mass,
+            mr = (m * m2) / (m + m2);
+          const kr = mr * 14,
+            cr = mr * 4.5;
+          const vr = this.pointVel(ap, tC).dot(tB) - tw.veh.pointVel(tW, tD).dot(tB);
+          const Ft = Math.max(0, kr * stretch - cr * vr);
+          tw.tension = Ft;
+          if (Ft > tw.max) {
+            this.dropTow(true);
+          } else {
+            tD.copy(tB).multiplyScalar(Ft);
+            this.addForce(tD, ap);
+            tD.multiplyScalar(-1);
+            tw.veh.addExternal(tD, tW);
+          }
+        }
+        if (this.tow && dist > tw.len + 6) this.dropTow(true);
+      }
+
       // ---------- aero ----------
       const spd = this.vel.length();
       this.F.addScaledVector(this.vel, -0.6 * sp.cdA * spd);
@@ -1357,6 +1390,47 @@
       this.winch = { x: t.x, y: ay, z: t.z, len: ap.distanceTo(new V3(t.x, ay, t.z)), tension: 0, anchor: t };
       return t;
     }
+    // recovery points front and back, on the bumpers
+    towPoints() {
+      const sp = this.spec;
+      const zf = sp.winch.pt[2],
+        zr = -sp.size[2] / 2 - 0.05;
+      return [
+        [0, Math.max(-0.1, sp.winch.pt[1]), zf],
+        [0, (sp.hitchY !== undefined ? sp.hitchY : -0.05), zr],
+      ];
+    }
+    // hook a tow strap between the nearest pair of recovery points within reach
+    attachTow(others) {
+      let best = null,
+        bd = 9;
+      const pa = this.towPoints().map((p) => ({ p, w: this.toWorld(p, new V3()) }));
+      for (const o of others || []) {
+        if (o === this || o.towedBy) continue;
+        for (const q of o.towPoints()) {
+          const wq = o.toWorld(q, new V3());
+          for (const a of pa) {
+            const d = a.w.distanceTo(wq);
+            if (d < bd) {
+              bd = d;
+              best = { veh: o, a: a.p, b: q };
+            }
+          }
+        }
+      }
+      if (!best) return null;
+      // strap length: the gap plus a little slack; it breaks at about three times the lighter truck's weight
+      const m2 = Math.min(this.mass, best.veh.mass);
+      this.tow = { veh: best.veh, a: best.a, b: best.b, len: Math.max(2.5, bd + 0.6), tension: 0, max: m2 * G * 3.6 };
+      best.veh.towedBy = this;
+      best.veh.awake = 1;
+      return best.veh;
+    }
+    dropTow(snapped) {
+      if (this.tow && this.tow.veh.towedBy === this) this.tow.veh.towedBy = null;
+      this.tow = null;
+      if (snapped) this.events && this.events.push('strap');
+    }
     dropWinch(snapped) {
       if (this.winch && this.winch.veh && this.winch.veh.towedBy === this) this.winch.veh.towedBy = null;
       this.winch = null;
@@ -1376,6 +1450,7 @@
       this.vel.set(0, 0, 0);
       this.angVel.set(0, 0, 0);
       this.dropWinch();
+      this.dropTow();
       this.prevPos.copy(this.pos);
       this.prevQuat.copy(this.quat);
     }

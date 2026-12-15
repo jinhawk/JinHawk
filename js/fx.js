@@ -506,6 +506,56 @@
   TyreTracks.TREADS = TREADS;
   DR.TyreTracks = TyreTracks;
 
+  // the tow strap: orange webbing between two recovery points, sagging when slack
+  class Strap {
+    constructor(scene) {
+      const g = new THREE.BoxGeometry(1, 0.012, 0.075);
+      g.translate(0.5, 0, 0);
+      const m = new THREE.MeshStandardMaterial({ color: 0xe0a020, roughness: 0.75 });
+      this.segs = [];
+      for (let i = 0; i < 12; i++) {
+        const sg = new THREE.Mesh(g, m);
+        sg.visible = false;
+        sg.castShadow = true;
+        scene.add(sg);
+        this.segs.push(sg);
+      }
+      this.pts = Array.from({ length: 13 }, () => new THREE.Vector3());
+      this.a = new THREE.Vector3();
+      this.b = new THREE.Vector3();
+      this.d = new THREE.Vector3();
+      this.x = new THREE.Vector3(1, 0, 0);
+    }
+    update(fleet) {
+      const v = fleet.find((o) => o.tow);
+      if (!v) {
+        for (const sg of this.segs) sg.visible = false;
+        return;
+      }
+      const tw = v.tow;
+      v.toWorld(tw.a, this.a);
+      tw.veh.toWorld(tw.b, this.b);
+      const dist = this.a.distanceTo(this.b);
+      const sag = Math.max(0, tw.len - dist) * 0.5 + 0.03;
+      const n = this.segs.length;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        this.pts[i].lerpVectors(this.a, this.b, t);
+        this.pts[i].y -= sag * 4 * t * (1 - t);
+      }
+      for (let i = 0; i < n; i++) {
+        const sg = this.segs[i];
+        this.d.subVectors(this.pts[i + 1], this.pts[i]);
+        const L = this.d.length() || 1e-3;
+        sg.position.copy(this.pts[i]);
+        sg.quaternion.setFromUnitVectors(this.x, this.d.divideScalar(L));
+        sg.scale.set(L, 1, 1);
+        sg.visible = true;
+      }
+    }
+  }
+  DR.Strap = Strap;
+
   class Rope {
     constructor(scene) {
       const g = new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true);
