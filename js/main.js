@@ -312,6 +312,13 @@
       this.router = new Router(W);
       this.P.onEvent = (e) => this.onProgress(e);
       if (this.P.s.revealed) this.maps.decode(this.P.s.revealed);
+      // the Hare's detailed model: lighter meshes on phones and low settings
+      if (DR.HareAsset) {
+        const lod = this.qName === 'high' ? '' : 'm';
+        const label = 'Unpacking the Hare 4x4';
+        this.progress((steps.length + 2.5) / total, label);
+        await DR.HareAsset.load(lod, (b) => this.progress((steps.length + 2.5) / total, `${label} (${(b / 1048576).toFixed(1)} MB)`));
+      }
       this.progress((steps.length + 3) / total, 'Fuelling the trucks');
       await frame();
       this.buildFleet();

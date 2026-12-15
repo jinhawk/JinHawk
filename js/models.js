@@ -1037,8 +1037,9 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
   const LOOK = {
     otter: { paint: 0xc9a227, paint2: 0x2f3230, rim: 0x2a2c2a, cloth: 0x6b3d2a, fn: otter, num: '07', ink: '#1c1e1a', tire: 'ball', susp: 'coil' },
     hare: {
-      fn: hare, num: '14', tire: 1, susp: 'leaf', rim: 0x2b2d2a,
+      fn: hare, num: '14', tire: 1, susp: 'coil', rim: 0x2b2d2a,
       liv: [
+        { paint: null, paint2: 0x1d4b5c, ink: '#e8e2cc' },
         { paint: 0x4e5d3c, paint2: 0x4e5d3c, ink: '#e8e2cc' },
         { paint: 0xb59b6a, paint2: 0xb59b6a, ink: '#2a261c' },
       ],
@@ -1205,9 +1206,290 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
   };
 
   // ---------------------------------------------------------------- model assembly
+  // ---------------------------------------------------------------- the Hare's detailed model
+  // Built from assets/hare (see js/hare.js): a body shell with its own artwork, one wheel used
+  // four times, live axles that ride on the wheels, and springs, dampers, links and propshafts
+  // that stretch between the chassis and the axles. Paint, roof colour and the stripes can be
+  // changed through a mask without touching the artwork's weathering.
+  const HARE_REF = { paint: [0.0208, 0.0597, 0.0879], lum: 0.0535, white: 0.444 };
+  const HARE_NOSHADOW = ['Metal', 'Mirror', 'Belt', 'Cap_fog_light', 'Screenshot_2026_08_19_091742', 'Interior'];
+  const lin = (c) => new THREE.Color().setRGB(c[0], c[1], c[2]);
+  function hareMaterials(look, U, WU) {
+    const T = DR.HareAsset.tex;
+    const P = {
+      paint: { value: lin(HARE_REF.paint) },
+      paintOn: { value: 0 },
+      roof: { value: new THREE.Color(0xe8e6df) },
+      roofOn: { value: 0 },
+      stripes: { value: 1 },
+      mask: { value: T.mask },
+      ref: { value: HARE_REF.lum },
+      wref: { value: HARE_REF.white },
+    };
+    const std = (p, u, mud, wear) => {
+      const m = new THREE.MeshStandardMaterial(p);
+      return mud ? DR.mudify(m, u, mud, wear) : m;
+    };
+    const body = DR.mudify(new THREE.MeshPhysicalMaterial({ map: T.body, roughness: 0.48, metalness: 0.08, clearcoat: 0.4, clearcoatRoughness: 0.3 }), U, 1, 0.3);
+    const mudHook = body.onBeforeCompile;
+    body.onBeforeCompile = (sh, r) => {
+      mudHook(sh, r);
+      Object.assign(sh.uniforms, { uPaint: P.paint, uPaintOn: P.paintOn, uRoof: P.roof, uRoofOn: P.roofOn, uStripes: P.stripes, uPMask: P.mask, uPRef: P.ref, uWRef: P.wref });
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uPaint, uRoof;\nuniform float uPaintOn, uRoofOn, uStripes, uPRef, uWRef;\nuniform sampler2D uPMask;')
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+  vec3 pmk = texture2D(uPMask, vMapUv).rgb;
+  float lt = dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  // new paint keeps the artwork's light and dark (fading, dirt, panel shading), swaps the colour
+  vec3 pc = uPaint * pow(clamp(lt / uPRef, 0.0, 3.0), 0.8);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, pc, pmk.r * uPaintOn);
+  vec3 rc = uRoof * clamp(lt / uWRef, 0.0, 1.4);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, rc, pmk.g * uRoofOn);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, uPaint, pmk.b * (1.0 - uStripes));
+  diffuseColor *= sampledDiffuseColor;
+#endif`
+        );
+    };
+    body.customProgramCacheKey = () => 'hareBody';
+    const lensM = new THREE.MeshStandardMaterial({ color: 0xd8d6cf, emissive: 0xfff1cc, emissiveIntensity: 0.12, roughness: 0.06, transparent: true, opacity: 0.62, depthWrite: false });
+    const tailM = new THREE.MeshStandardMaterial({ color: 0x7a140c, emissive: 0xff2a10, emissiveIntensity: 0.2, roughness: 0.1, transparent: true, opacity: 0.88 });
+    const amberM = new THREE.MeshStandardMaterial({ color: 0xc87a12, emissive: 0xff9a1a, emissiveIntensity: 0.15, roughness: 0.1, transparent: true, opacity: 0.8 });
+    const glass = std({ color: 0x1b2328, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.36, depthWrite: false }, U, 0.4, 0.15);
+    const byName = {
+      Body_Paint: body,
+      Paint_Mod: std({ color: lin([0.04, 0.04, 0.038]), roughness: 0.62, metalness: 0.1 }, U, 1.3, 1.1),
+      Base_Black: std({ color: lin([0.032, 0.032, 0.03]), roughness: 0.64, metalness: 0.3 }, U, 1.5, 1.3),
+      Interior: std({ color: lin([0.05, 0.048, 0.045]), roughness: 0.82 }),
+      Metal: std({ color: lin([0.55, 0.55, 0.54]), roughness: 0.32, metalness: 1 }, U, 0.9, 0.7),
+      Metal_2: std({ color: lin([0.3, 0.3, 0.3]), roughness: 0.38, metalness: 1 }, U, 1.1, 1),
+      material: std({ color: lin([0.045, 0.045, 0.045]), roughness: 0.3, metalness: 0.85 }, WU, 1.5, 1.1),
+      Tire: std({ map: T.tire, roughness: 0.86 }, WU, 1.8, 0.45),
+      Tire_flat: std({ color: lin([0.033, 0.032, 0.03]), roughness: 0.9 }, WU, 1.9, 0.55),
+      Metall: std({ map: T.metall, normalMap: T.metallN, roughnessMap: T.metallMR, metalnessMap: T.metallMR, roughness: 1, metalness: 1 }, U, 1, 0.6),
+      Plastic: std({ map: T.plastic, roughness: 0.62 }, U, 1.1, 0.7),
+      Box_safe: std({ color: lin([0.15, 0.104, 0.02]), roughness: 0.7 }, U, 0.7, 1),
+      Belt: std({ color: lin([0.15, 0.014, 0.004]), roughness: 0.8 }, U, 0.6, 0.6),
+      Mirror: new THREE.MeshStandardMaterial({ color: 0xcfd2d4, roughness: 0.04, metalness: 1 }),
+      Glass_window: glass,
+      Glass_light: lensM,
+      Glass_light_stop: tailM,
+      Glass_light_stop_001: new THREE.MeshStandardMaterial({ map: T.stop, emissive: 0x501008, roughness: 0.2 }),
+      Glass_light_stop_002: new THREE.MeshStandardMaterial({ color: 0x9a1208, emissive: 0xff2010, emissiveIntensity: 0.5, roughness: 0.2 }),
+      Glass_light_signal: amberM,
+      Glass_light_signal_001: new THREE.MeshStandardMaterial({ map: T.signal, roughness: 0.2 }),
+      Cap_fog_light: std({ map: T.cap, roughness: 0.45 }, U, 0.6, 0.4),
+      Screenshot_2026_08_19_091742: std({ map: T.plate, roughness: 0.5 }, U, 1, 0.5),
+      default: std({ color: 0x555555, roughness: 0.6 }, U, 1, 1),
+    };
+    return { byName, P, lens: lensM, tail: tailM, amber: amberM };
+  }
+
+  // paint, roof and stripe choices (from the liveries and the workshop)
+  function setHarePaint(m, look) {
+    const P = m.imp.P;
+    if (look.paint !== undefined && look.paint !== null) {
+      P.paint.value.set(look.paint);
+      P.paintOn.value = 1;
+    } else {
+      P.paint.value.copy(lin(HARE_REF.paint));
+      P.paintOn.value = 0;
+    }
+    if (look.roof !== undefined && look.roof !== null) {
+      P.roof.value.set(look.roof === 'body' ? (look.paint !== undefined && look.paint !== null ? look.paint : 0x1d4b5c) : look.roof);
+      P.roofOn.value = 1;
+    } else P.roofOn.value = 0;
+    P.stripes.value = look.stripes === false ? 0 : 1;
+  }
+
+  function buildImportedHare(spec, look) {
+    const A = DR.HareAsset,
+      J = A.J;
+    const group = new THREE.Group();
+    const body = new THREE.Group();
+    group.add(body);
+    const U = { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } };
+    const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
+    const hm = hareMaterials(look, U, WU);
+    const bm = makeMats(look, U);
+    const mk = (part) =>
+      (A.parts[part] || []).map((p) => {
+        const mesh = new THREE.Mesh(p.geo, hm.byName[p.mat] || hm.byName.default);
+        const glassy = /^Glass/.test(p.mat);
+        // small trim (bolts, mirrors, straps, decals) is left out of the shadow pass
+        mesh.castShadow = !glassy && !HARE_NOSHADOW.includes(p.mat);
+        mesh.receiveShadow = !glassy;
+        if (p.mat === 'Glass_window') mesh.renderOrder = 3;
+        return mesh;
+      });
+    for (const m of mk('body')) body.add(m);
+    // steering wheel turns about its own column
+    const swPivot = new THREE.Group();
+    swPivot.position.fromArray(J.steer.c);
+    const swInner = new THREE.Group();
+    swInner.position.fromArray(J.steer.c).multiplyScalar(-1);
+    for (const m of mk('steerwheel')) swInner.add(m);
+    swPivot.add(swInner);
+    body.add(swPivot);
+    // driver at the wheel (left-hand drive)
+    const B = new Builder();
+    driver(B, 0.405, 0.44, -0.44, 1.05);
+    if (spec.snorkel) {
+      const path = [[-0.8, 0.44, 1.02], [-0.86, 0.47, 0.72], [-0.87, 0.62, 0.5], [-0.84, 1.25, 0.42], [-0.82, 1.5, 0.4]];
+      B.tube('trim', path, 0.055, 20);
+      B.rbox('trim', 0.17, 0.15, 0.24, -0.82, 1.56, 0.38, 0.05);
+    }
+    B.build(body, bm);
+    // live axles, hubs and the links between chassis and axles
+    const axleG = [0, 1].map((a) => {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      for (const m of mk('axle' + a)) g.add(m);
+      group.add(g);
+      return g;
+    });
+    const hubG = [0, 1, 2, 3].map((i) => {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      for (const m of mk('hub' + i)) g.add(m);
+      group.add(g);
+      return g;
+    });
+    const struts = J.struts.map((s, i) => {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      for (const m of mk('strut' + i)) g.add(m);
+      body.add(g);
+      const a = new V3().fromArray(s.A),
+        b = new V3().fromArray(s.B);
+      const u0 = b.clone().sub(a);
+      const len0 = u0.length();
+      return { g, A: a, B: b, axle: s.axle, u0: u0.divideScalar(len0), len0 };
+    });
+    // wheels: the model's wheel, turned round for the right-hand side, scaled for other tyre sizes
+    const wscale = spec.wheelR / J.wheels[0].r;
+    const wheels = [];
+    for (let i = 0; i < 4; i++) {
+      const pivot = new THREE.Group();
+      pivot.rotation.order = 'YXZ';
+      const side = new THREE.Group();
+      if (i % 2) side.rotation.y = Math.PI;
+      side.scale.set(wscale * (spec.wheelW / J.wheels[0].w), wscale, wscale);
+      for (const m of mk('wheel')) side.add(m);
+      pivot.add(side);
+      const hub = new THREE.Group();
+      hub.add(pivot);
+      group.add(hub);
+      pivot.userData.hub = hub;
+      pivot.userData.r = spec.wheelR;
+      wheels.push(pivot);
+    }
+    const cargoG = new THREE.Group();
+    body.add(cargoG);
+    const mats = Object.assign({}, bm, { lens: hm.lens, tail: hm.tail, amber: hm.amber });
+    const model = {
+      group,
+      body,
+      wheels,
+      axles: [],
+      links: [],
+      mats,
+      U,
+      WU,
+      steer: null,
+      wipers: [],
+      drum: null,
+      beacon: null,
+      cargoG,
+      cargo: { kind: null, n: 0, units: [] },
+      wipeT: 0,
+      cabPivot: null,
+      antenna: null,
+      shocks: [],
+      spec,
+      leaves: [],
+      shafts: [],
+      spinShaft: 0,
+      sway: { r: 0, vr: 0, p: 0, vp: 0, h: 0, vh: 0, k: 0.45, f: 3.0 },
+      wet: 0,
+      imp: {
+        axleG,
+        hubG,
+        struts,
+        swPivot,
+        swAxis: new V3().fromArray(J.steer.axis).normalize(),
+        rest: J.wheels.map((w) => new V3().fromArray(w.c)),
+        axC: J.axles.map((a, i) => new V3((J.wheels[i * 2].c[0] + J.wheels[i * 2 + 1].c[0]) / 2, a.y, a.z)),
+        P: hm.P,
+      },
+    };
+    setHarePaint(model, look);
+    model.setPaint = (lk) => setHarePaint(model, lk);
+    model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
+    model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
+    return model;
+  }
+
+  const _im = new THREE.Matrix4(),
+    _im2 = new THREE.Matrix4(),
+    _iq = new THREE.Quaternion(),
+    _iv = new V3(),
+    _iw = new V3(),
+    _yAx = new V3(0, 1, 0);
+  function updateImported(m, v) {
+    const I = m.imp;
+    // axles: rigid beams through their two wheel centres
+    for (let a = 0; a < 2; a++) {
+      const L = v.wheels[a * 2],
+        R = v.wheels[a * 2 + 1];
+      const yl = L.y - L.s,
+        yr = R.y - R.s;
+      const c = I.axC[a];
+      const M = I.axleG[a].matrix;
+      M.makeRotationZ(Math.atan2(yl - yr, L.x - R.x));
+      _iv.copy(c).negate().applyMatrix4(M);
+      M.setPosition(c.x + _iv.x, (yl + yr) / 2 + _iv.y, c.z + _iv.z);
+      I.axleG[a].matrixWorldNeedsUpdate = true;
+    }
+    // hubs carry the steering
+    for (let i = 0; i < 4; i++) {
+      const w = v.wheels[i],
+        r = I.rest[i];
+      const M = I.hubG[i].matrix;
+      M.makeRotationY(w.steerA || 0);
+      _iv.copy(r).negate().applyMatrix4(M);
+      M.setPosition(w.x + _iv.x, w.y - w.s + _iv.y, w.z + _iv.z);
+      I.hubG[i].matrixWorldNeedsUpdate = true;
+    }
+    // springs, dampers, links and propshafts: chassis end fixed, axle end follows the axle
+    m.body.updateMatrix();
+    _im2.copy(m.body.matrix).invert();
+    for (const s of I.struts) {
+      _iw.copy(s.B).applyMatrix4(I.axleG[s.axle].matrix).applyMatrix4(_im2).sub(s.A);
+      const len = _iw.length() || 1e-4;
+      _iw.divideScalar(len);
+      _iq.setFromUnitVectors(s.u0, _iw);
+      const k = len / s.len0 - 1,
+        u = s.u0;
+      // R * (I + k u u^T), placed so that A stays put
+      _im.set(1 + k * u.x * u.x, k * u.x * u.y, k * u.x * u.z, 0, k * u.y * u.x, 1 + k * u.y * u.y, k * u.y * u.z, 0, k * u.z * u.x, k * u.z * u.y, 1 + k * u.z * u.z, 0, 0, 0, 0, 1);
+      const M = s.g.matrix;
+      M.makeRotationFromQuaternion(_iq).multiply(_im);
+      _iv.copy(s.A).applyMatrix4(M);
+      M.setPosition(s.A.x - _iv.x, s.A.y - _iv.y, s.A.z - _iv.z);
+      s.g.matrixWorldNeedsUpdate = true;
+    }
+    I.swPivot.quaternion.setFromAxisAngle(I.swAxis, (v.steerVal || 0) * 2.6);
+  }
+
   DR.buildVehicleModel = function (spec) {
     let look = LOOK[spec.id] || LOOK.hare;
     if (look.liv) look = Object.assign({}, look, look.liv[spec.livery || 0] || look.liv[0]);
+    if (spec.mods) look = Object.assign({}, look, spec.mods.look || {});
+    if (spec.id === 'hare' && DR.HareAsset && DR.HareAsset.ready) return buildImportedHare(spec, look);
+    if (look.paint === null || look.paint === undefined) look = Object.assign({}, look, { paint: look.paint2 });
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
@@ -1681,6 +1963,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
       m.body.position.y = shakeY + S.h;
       m.body.rotation.set(S.p, 0, S.r + shakeR);
     }
+    if (m.imp) updateImported(m, v);
     if (m.antenna) {
       m.antenna.a1.rotation.set(m.antenna.z, 0, m.antenna.x);
       m.antenna.a2.rotation.set(m.antenna.z * 1.6, 0, m.antenna.x * 1.6);
