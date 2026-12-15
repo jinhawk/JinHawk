@@ -24,19 +24,19 @@
     <button id="bMenu" class="btn icon" aria-label="Pause and map"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="vinfo panel">
       <div class="vhead"><span id="vName">Hare 4x4</span><em id="vCargo"></em></div>
-      <div class="bar"><span>Fuel</span><div class="track"><i id="fuelBar"></i></div><b id="fuelTxt">80 L</b></div>
-      <div class="bar dmg"><span>Damage</span><div class="track"><i id="dmgBar"></i></div><b id="dmgTxt">0%</b></div>
+      <div class="bar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h6A1.5 1.5 0 0 1 14 5.5V20M3.5 20h12M14 9.5h2a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 0 3 0V8.5L18 6M7.5 8h4"/></svg><span class="sr">Fuel</span><div class="track seg"><i id="fuelBar"></i></div><b id="fuelTxt">80 L</b></div>
+      <div class="bar dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.3 5.3L4 17v3h3l5.4-5.4a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/></svg><span class="sr">Damage</span><div class="track seg"><i id="dmgBar"></i></div><b id="dmgTxt">0%</b></div>
       <div class="career"><b id="rankTxt">R1</b><div class="track xp"><i id="xpBar"></i></div><b id="moneyTxt">$0</b></div>
     </div>
   </div>
   <div class="tc">
-    <div id="compass" class="panel"><div id="compStrip"></div><div id="compObj"></div><div class="compMark"></div></div>
+    <div id="compass" class="panel"><div id="compStrip"></div><div id="compObj"></div><div class="compMark"></div><b id="compHdg">000</b></div>
     <div id="trial" class="panel hidden"><b id="trialT">0:00.0</b><span id="trialM"></span></div>
     <div id="toasts"></div>
   </div>
   <div id="popup" class="pop hidden" aria-live="polite"></div>
   <div class="tr">
-    <div id="obj" class="panel"><b id="objT">Reach the Hill lookout</b><span id="objD"></span><div id="objBarT" class="track" style="display:none"><i id="objBar"></i></div></div>
+    <div id="obj" class="panel"><small class="lbl">Objective</small><b id="objT">Reach the Hill lookout</b><span id="objD"></span><div id="objBarT" class="track" style="display:none"><i id="objBar"></i></div></div>
     <canvas id="mini" aria-label="Minimap"></canvas>
   </div>
 
@@ -54,13 +54,9 @@
   <div class="bc">
     <div class="acts"><button id="action2" class="hidden"></button><button id="action" class="hidden"></button></div>
     <div id="warn"></div>
-    <div id="speed" aria-label="Speed and revs">
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <path class="g-bg" d="M24.6 95.4 A50 50 0 1 1 95.4 95.4" pathLength="100"/>
-        <path class="g-red" d="M24.6 95.4 A50 50 0 1 1 95.4 95.4" pathLength="100"/>
-        <path id="rpmArc" class="g-fg" d="M24.6 95.4 A50 50 0 1 1 95.4 95.4" pathLength="100"/>
-      </svg>
-      <b id="spd">0</b><small>km/h</small><em id="gearTxt">A1</em>
+    <div id="dash">
+      <canvas id="dashC" aria-hidden="true"></canvas>
+      <div id="speed" class="sr"><b id="spd">0</b> km/h, gear <em id="gearTxt">A1</em></div>
     </div>
   </div>
 
@@ -78,11 +74,16 @@
 
 <div id="menu" class="hidden">
   <div class="mwrap">
-    <div class="mmap"><canvas id="bigmap" width="1024" height="1024"></canvas></div>
+    <div class="mmap"><div class="mapbar"><b>Valley map</b><span id="mExplored"></span></div><canvas id="bigmap" width="1024" height="1024"></canvas></div>
     <div class="mside">
-      <div class="mhead"><h2>Paused</h2><span id="mMoney" class="mmoney"></span><button id="bResume" class="btn primary">Resume</button></div>
+      <div class="mhead">
+        <div class="mtitle"><h2>Paused</h2><span id="mTruck"></span></div>
+        <div class="mrank" title="Rank and experience"><b id="mRank">R1</b><div class="track xp"><i id="mXp"></i></div></div>
+        <span id="mMoney" class="mmoney"></span>
+        <button id="bResume" class="btn primary">Resume</button>
+      </div>
       <div class="tabs" role="tablist">
-        <button role="tab" data-tab="jobs" class="on">Contracts</button><button role="tab" data-tab="garage">Garage</button><button role="tab" data-tab="shop">Workshop</button><button role="tab" data-tab="records">Records</button><button role="tab" data-tab="settings">Settings</button>
+        <button role="tab" data-tab="jobs" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 10h7M8.5 14h7M8.5 18h4"/></svg><span>Contracts</span></button><button role="tab" data-tab="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16V9l3-4h8l2 4h3a2 2 0 0 1 2 2v5"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 17h6M7 9h8"/></svg><span>Garage</span></button><button role="tab" data-tab="shop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.3 5.3L4 17v3h3l5.4-5.4a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/></svg><span>Workshop</span></button><button role="tab" data-tab="records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7l-1-3h-5z"/></svg><span>Records</span></button><button role="tab" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg><span>Settings</span></button>
       </div>
       <div id="tab-jobs" class="tab"></div>
       <div id="tab-garage" class="tab hidden"></div>
@@ -121,8 +122,9 @@
 
 <div id="start">
   <div class="sbox">
+    <p class="kicker">Off-road haulage</p>
     <h1>Deep Rut</h1>
-    <p class="tag">Haul timber, stone and fuel through taiga mud, ponds and mountain passes.</p>
+    <p class="tag">Haul timber, stone and fuel through taiga mud, swamps, river fords and red-rock canyons.</p>
     <p id="careerLine" class="career-line"></p>
     <div id="load"><div class="track"><i id="loadBar"></i></div><span id="loadTxt">Starting up</span></div>
     <button id="bStart" class="btn primary big" disabled>Drive</button>

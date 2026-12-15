@@ -36,6 +36,33 @@
     return 'Carries ' + parts.join(', ');
   };
 
+  // off-road ratings out of five, from the spec (upgrades included for trucks you own)
+  const RATINGS = [
+    ['Speed', (s) => s.top / 21],
+    ['Power', (s) => s.power / s.mass / 0.05],
+    ['Mud', (s) => 0.15 + s.wheelR * 0.6 + (s.mudGrip - 1) * 1.2 + (s.diffLock ? 0.12 : 0) + (s.axles.length - 2) * 0.05 + ((s.wheelR * 2 * s.wheelW * s.axles.length * 2) / (s.mass / 1000)) * 0.08 - (s.mass / 16000) * 0.15],
+    ['Agility', (s) => 1.2 - s.size[2] / 9 + (s.maxSteer - 0.5) * 2],
+    ['Cargo', (s) => s.cap / 6],
+  ];
+  const rates = (sp) => {
+    const box = h('div', 'rates');
+    for (const [name, f] of RATINGS) {
+      const n = Math.max(sp.cap || name !== 'Cargo' ? 1 : 0, Math.round(DR.clamp(f(sp), 0, 1) * 5));
+      const r = h('div', 'rate', name);
+      const p = h('div', 'pips');
+      for (let i = 0; i < 5; i++) p.appendChild(h('i', i < n ? 'on' : ''));
+      r.appendChild(p);
+      box.appendChild(r);
+    }
+    return box;
+  };
+  const chips = (sp) => {
+    const box = h('div', 'chips');
+    const drive = `${sp.axles.length * 2}x${sp.axles.filter((a) => a.drive).length * 2}`;
+    for (const t of [drive, (sp.mass / 1000).toFixed(1) + ' t', Math.round(sp.power) + ' kW', sp.diffLock ? 'Diff lock' : 'Open diffs', sp.snorkel ? 'Snorkel' : null, sp.winch ? 'Winch' : null]) if (t) box.appendChild(h('span', '', t));
+    return box;
+  };
+
   const LIVERIES = { hare: ['Factory teal', 'Forest green', 'Desert sand'], moose: ['Rust red', 'Olive drab'] };
 
   class Menu {
@@ -54,6 +81,11 @@
       const g = this.g,
         P = g.P;
       $('mMoney').textContent = money(P.s.money);
+      const ri = P.rankInfo();
+      $('mRank').textContent = 'R' + ri.rank;
+      $('mXp').style.transform = `scaleX(${ri.frac.toFixed(3)})`;
+      $('mTruck').textContent = g.v.base.name + (g.v.cargo && g.v.cargo.n ? ` · ${g.v.cargo.n} × ${DR.CARGO[g.v.cargo.kind].name.toLowerCase()}` : '');
+      if (g.maps && g.maps.revealedPct) $('mExplored').textContent = Math.round(g.maps.revealedPct() * 100) + '% explored';
       document.querySelectorAll('.tabs button').forEach((b) => {
         const on = b.dataset.tab === this.tab;
         b.classList.toggle('on', on);
@@ -110,7 +142,7 @@
       // trials
       el.appendChild(h('div', 'sub', 'Timed trials'));
       for (const t of DR.TRIALS) {
-        const d = h('div', 'job' + (P.rank < t.rank ? ' locked' : ''));
+        const d = h('div', 'job trial' + (P.rank < t.rank ? ' locked' : ''));
         const hd = h('h4', '', t.title);
         const m = P.s.medals[t.id];
         hd.appendChild(h('small', '', m !== undefined ? DR.MEDALS[m] + ' · ' + DR.fmtTime(P.s.best[t.id]) : P.s.best[t.id] ? 'Best ' + DR.fmtTime(P.s.best[t.id]) : 'No time yet'));
@@ -165,6 +197,8 @@
         t.appendChild(h('small', '', v.owned ? (v === g.v ? 'Driving' : Math.round(v.pos.distanceTo(g.v.pos)) + ' m away') : 'Recovering'));
         d.appendChild(t);
         d.appendChild(h('p', '', v.base.role));
+        d.appendChild(chips(v.spec));
+        d.appendChild(rates(v.spec));
         const c = v.cargo && v.cargo.n ? ` · ${v.cargo.n} × ${DR.CARGO[v.cargo.kind].name.toLowerCase()}` : '';
         d.appendChild(h('p', '', `Fuel ${Math.round((v.fuel / v.spec.fuelCap) * 100)}% · Damage ${Math.round((v.damage / v.spec.dmgMax) * 100)}%${c}`));
         const row = h('div', 'btnrow');
@@ -197,7 +231,9 @@
         t.appendChild(h('small', '', sp.price ? money(sp.price) : 'Not for sale'));
         d.appendChild(t);
         d.appendChild(h('p', '', sp.role));
-        d.appendChild(h('p', '', `${capText(sp)} · ${(sp.mass / 1000).toFixed(1)} t · ${sp.axles.length * 2} wheels${sp.diffLock ? ' · diff lock' : ''}${sp.snorkel ? ' · snorkel' : ''}`));
+        d.appendChild(chips(sp));
+        d.appendChild(rates(sp));
+        d.appendChild(h('p', '', capText(sp)));
         const lost = g.W.abandoned.find((a) => a.id === id);
         if (lost) d.appendChild(h('p', 'note', id === 'beaver' ? 'One is bogged down by the lake shore. Recover it for free.' : 'One sits up by the radio mast. Recover it for free.'));
         if (sp.price) {

@@ -121,12 +121,20 @@
       cam.up.set(0, 1, 0);
       const cv = V.fp ? CAM_VIEWS[0] : V;
       this.tgt.copy(g.position).y += sp.cam.h * cv.h;
-      if (orbit) this.yaw += dt * 0.07;
-      else if (this.time - this.last > 1.6 && Math.abs(v.speedF) > 1.2) {
+      if (orbit) {
+        // title screen: a slow front three-quarter hero shot on whichever side has no building
+        // in the way, with the truck framed off to the side of the title text
+        if (this.heroSide === undefined || this.time - this.heroT > 5) {
+          this.heroT = this.time;
+          this.heroSide = this.clearSide(v, sp.cam.dist * 1.15);
+        }
+        this.yaw = v.yaw() - this.heroSide * (0.8 + 0.28 * Math.sin(this.time * 0.13));
+        this.pitch = 0.13;
+      } else if (this.time - this.last > 1.6 && Math.abs(v.speedF) > 1.2) {
         const behind = v.yaw() + (v.speedF < -1 ? 0 : Math.PI);
         this.yaw += wrapA(behind - this.yaw) * (1 - Math.exp(-dt * 1.2));
       }
-      let d = sp.cam.dist * this.zoom * cv.dist;
+      let d = sp.cam.dist * this.zoom * cv.dist * (orbit ? 1.15 : 1);
       const cp = Math.cos(this.pitch);
       // keep tree crowns out of the shot: walk out from the truck and stop short of the first crown
       const dx = Math.sin(this.yaw) * cp,
@@ -166,7 +174,38 @@
         cam.position.y += (Math.random() - 0.5) * this.shake * 0.3;
         this.shake *= Math.exp(-dt * 6);
       }
+      if (orbit) {
+        // push the truck off-centre: towards the right in landscape, the top half in portrait
+        const asp = cam.aspect;
+        const side = this.tmp.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+        if (asp > 1.1) this.tgt.addScaledVector(side, -d * 0.3);
+        else this.tgt.y -= d * 0.22;
+      }
       cam.lookAt(this.tgt);
+    }
+    // which side of the truck gives a clear view (no building or trunk between camera and truck)
+    clearSide(v, d) {
+      let best = 1,
+        bestHits = 1e9;
+      const out = this._cs || (this._cs = []);
+      for (const s of [1, -1]) {
+        const yaw = v.yaw() - s * 0.8;
+        let hits = 0;
+        for (let k = 1.5; k <= d + 1.5; k += 1) {
+          const x = v.pos.x + Math.sin(yaw) * k,
+            z = v.pos.z + Math.cos(yaw) * k;
+          for (const c of this.W.query(x, z, 1.2, out)) {
+            if (c.type === 2) {
+              if (Math.abs(x - c.x) < c.hx + 0.6 && Math.abs(z - c.z) < c.hz + 0.6) hits += 2;
+            } else if (Math.hypot(x - c.x, z - c.z) < (c.r || 0.3) + 0.5) hits++;
+          }
+        }
+        if (hits < bestHits) {
+          bestHits = hits;
+          best = s;
+        }
+      }
+      return best;
     }
   }
 
@@ -1077,7 +1116,10 @@
             for (const b of o.towPoints()) if (wa.distanceTo(o.toWorld(b, this._tb || (this._tb = new V3()))) < 9) near = true;
           }
           if (near) {
-            out.unshift({ id: 'tow', veh: o, text: `Tow strap: ${o.base.name.split(' ')[0]}`, time: 0.6 });
+            // an abandoned truck is there to be driven away: towing it is the second choice
+            const a = { id: 'tow', veh: o, text: `Tow strap: ${o.base.name.split(' ')[0]}`, time: 0.6 };
+            if (o.owned) out.unshift(a);
+            else out.push(a);
             break;
           }
         }
@@ -1630,6 +1672,7 @@
       this.audio.extGain = CAM_VIEWS[this.cam.view].id === 'wide' ? 0.8 : CAM_VIEWS[this.cam.view].id === 'close' ? 1.08 : 1;
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.audio.horn(run && this.input.horn);
+      if (this.playing && !this.paused) this.hud.dash(v, dt);
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;

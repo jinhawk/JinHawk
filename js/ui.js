@@ -490,10 +490,384 @@
   DR.Maps = Maps;
 
   // ---------------- HUD ----------------
+  // ---------------- instrument cluster ----------------
+  // One canvas: a traction display (left pod: each wheel coloured by grip, mud depth, AWD and the
+  // diff lock), the tachometer with the truck's own rev range and the speed (centre) and a tilt
+  // meter (right pod: roll and pitch), with dashboard lamps. The face is drawn once per size and
+  // truck; the live parts every frame.
+  const FONT = "'Barlow Condensed', 'Arial Narrow', sans-serif";
+  const rr = (c, x, y, w, h, r) => {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  };
+  const LAMP = { green: ['#3fd68a', '#0c2b1a'], amber: ['#ffb02e', '#2d1d05'], red: ['#ff4d3d', '#2e0b07'], teal: ['#62e0d0', '#0b2724'], blue: ['#5aa8ff', '#0a1a33'] };
+  class Dash {
+    constructor() {
+      this.cv = $('dashC');
+      this.c = this.cv.getContext('2d');
+      this.face = document.createElement('canvas');
+      this.key = '';
+      this.needle = 0;
+      this.t = 0;
+      this.sized = false;
+      window.addEventListener('resize', () => (this.sized = false));
+    }
+    size() {
+      const r = this.cv.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      this.W = Math.max(60, Math.round(r.width));
+      this.H = Math.max(40, Math.round(r.height));
+      this.dpr = dpr;
+      this.cv.width = this.face.width = Math.round(this.W * dpr);
+      this.cv.height = this.face.height = Math.round(this.H * dpr);
+      this.key = '';
+      this.sized = r.width > 0;
+    }
+    // static face: pods, tachometer bezel, scale and labels
+    drawFace(v) {
+      const P = DR.ENGINE_SOUND[v.spec.id] || DR.ENGINE_SOUND.hare;
+      const c = this.face.getContext('2d'),
+        W = this.W,
+        H = this.H;
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      c.clearRect(0, 0, W, H);
+      const R = (this.R = H / 2 - 2),
+        cx = (this.cx = W / 2),
+        cy = (this.cy = H / 2);
+      const pw = (this.pw = cx - R - 5);
+      this.pods = pw >= 44;
+      if (this.pods) {
+        // the pods tuck in under the dial
+        for (const x0 of [1, W - 1 - pw - 16]) {
+          rr(c, x0, H * 0.12, pw + 16, H * 0.84, 11);
+          const g = c.createLinearGradient(0, H * 0.12, 0, H * 0.96);
+          g.addColorStop(0, 'rgba(36,38,31,0.9)');
+          g.addColorStop(1, 'rgba(12,13,10,0.92)');
+          c.fillStyle = g;
+          c.fill();
+          c.strokeStyle = 'rgba(241,238,228,0.16)';
+          c.lineWidth = 1;
+          c.stroke();
+        }
+        c.font = `700 ${Math.round(Math.max(9, H * 0.08))}px ${FONT}`;
+        c.fillStyle = 'rgba(241,238,228,0.5)';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        const ty = H * 0.12 + Math.max(8, H * 0.075);
+        c.fillText('TRACTION', 1 + pw / 2, ty);
+        c.fillText('TILT', W - 1 - pw / 2, ty);
+        // tilt scale: an arc over the top with ticks every 15 degrees
+        const tx = W - 1 - pw / 2,
+          tcy = (this.tcy = H * 0.12 + H * 0.84 * 0.52),
+          trd = (this.trd = Math.min(pw * 0.4, H * 0.26));
+        this.tx = tx;
+        c.strokeStyle = 'rgba(241,238,228,0.28)';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(tx, tcy, trd, Math.PI * 1.12, Math.PI * 1.88);
+        c.stroke();
+        for (const dgr of [-45, -30, -15, 0, 15, 30, 45]) {
+          const a = -Math.PI / 2 + (dgr * Math.PI) / 180;
+          const k = dgr === 0 ? 0.78 : 0.86;
+          c.strokeStyle = Math.abs(dgr) >= 30 ? 'rgba(255,90,74,0.85)' : 'rgba(241,238,228,0.6)';
+          c.beginPath();
+          c.moveTo(tx + Math.cos(a) * trd * k, tcy + Math.sin(a) * trd * k);
+          c.lineTo(tx + Math.cos(a) * trd * 1.02, tcy + Math.sin(a) * trd * 1.02);
+          c.stroke();
+        }
+      }
+      // tachometer bezel
+      let g = c.createRadialGradient(cx, cy - R * 0.35, R * 0.1, cx, cy, R);
+      g.addColorStop(0, 'rgba(48,50,42,0.97)');
+      g.addColorStop(1, 'rgba(9,10,8,0.97)');
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.fillStyle = g;
+      c.fill();
+      g = c.createLinearGradient(0, cy - R, 0, cy + R);
+      g.addColorStop(0, 'rgba(255,255,255,0.45)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+      g.addColorStop(1, 'rgba(255,255,255,0.3)');
+      c.lineWidth = 2;
+      c.strokeStyle = g;
+      c.stroke();
+      // scale: whole thousands labelled, red from just under the governed speed
+      const max = (this.max = Math.ceil((P.red * 1.06) / 1000) * 1000);
+      this.idle = P.idle;
+      this.red = P.red;
+      const A0 = (this.A0 = Math.PI * 0.75),
+        SW = (this.SW = Math.PI * 1.5);
+      const ang = (rpm) => A0 + (rpm / max) * SW;
+      c.beginPath();
+      c.arc(cx, cy, R * 0.85, ang(P.red * 0.93), ang(max));
+      c.lineWidth = R * 0.08;
+      c.strokeStyle = 'rgba(255,77,61,0.9)';
+      c.stroke();
+      const minor = max <= 4000 ? 250 : 500;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      for (let r = 0; r <= max + 1; r += minor) {
+        const a = ang(r),
+          major = r % 1000 === 0;
+        const r0 = R * (major ? 0.72 : 0.78),
+          r1 = R * 0.89;
+        c.beginPath();
+        c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+        c.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        c.lineWidth = major ? 2.2 : 1.2;
+        c.strokeStyle = r >= P.red * 0.93 ? '#ff7a6a' : 'rgba(241,238,228,0.88)';
+        c.stroke();
+        if (major) {
+          const rl = R * 0.58;
+          c.font = `700 ${Math.round(R * 0.17)}px ${FONT}`;
+          c.fillStyle = r >= P.red * 0.93 ? '#ff7a6a' : 'rgba(241,238,228,0.92)';
+          c.fillText(String(r / 1000), cx + Math.cos(a) * rl, cy + Math.sin(a) * rl);
+        }
+      }
+      c.font = `600 ${Math.round(R * 0.11)}px ${FONT}`;
+      c.fillStyle = 'rgba(241,238,228,0.42)';
+      c.fillText('r/min ×1000', cx, cy + R * 0.43);
+    }
+    lamp(c, x, y, w, h, text, on, col) {
+      const L = LAMP[col] || LAMP.amber;
+      rr(c, x, y, w, h, h * 0.3);
+      c.fillStyle = on ? L[0] : 'rgba(255,255,255,0.05)';
+      if (on) {
+        c.shadowColor = L[0];
+        c.shadowBlur = 8;
+      }
+      c.fill();
+      c.shadowBlur = 0;
+      c.strokeStyle = on ? 'rgba(255,255,255,0.35)' : 'rgba(241,238,228,0.14)';
+      c.lineWidth = 1;
+      c.stroke();
+      c.fillStyle = on ? L[1] : 'rgba(241,238,228,0.3)';
+      c.font = `700 ${Math.round(h * 0.68)}px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    }
+    draw(v, dt) {
+      if (!this.sized) this.size();
+      if (!this.sized) return;
+      const key = this.W + 'x' + this.H + ':' + v.spec.id;
+      if (key !== this.key) {
+        this.key = key;
+        this.drawFace(v);
+      }
+      this.t += dt;
+      const c = this.c,
+        W = this.W,
+        H = this.H,
+        R = this.R,
+        cx = this.cx,
+        cy = this.cy,
+        sp = v.spec;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, this.cv.width, this.cv.height);
+      c.drawImage(this.face, 0, 0);
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      // needle: the same rev mapping as the engine sound
+      const on = v.rpm > 0.01;
+      const r01 = DR.clamp((v.rpm - 0.16) / 0.99, 0, 1.1);
+      const rpm = on ? this.idle + r01 * (this.red - this.idle) : 0;
+      const tgt = DR.clamp(rpm / this.max, 0, 1);
+      this.needle += (tgt - this.needle) * Math.min(1, dt * 12);
+      const a = this.A0 + this.needle * this.SW;
+      const hot = rpm >= this.red * 0.93;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(cx, cy, R * 0.94, this.A0, a);
+      c.lineWidth = R * 0.05;
+      c.strokeStyle = hot ? 'rgba(255,77,61,0.8)' : 'rgba(255,160,70,0.55)';
+      c.stroke();
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * R * 0.5, cy + Math.sin(a) * R * 0.5);
+      c.lineTo(cx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92);
+      c.lineWidth = Math.max(2.5, R * 0.055);
+      c.strokeStyle = hot ? '#ff4d3d' : '#ff9a3d';
+      c.shadowColor = c.strokeStyle;
+      c.shadowBlur = 8;
+      c.stroke();
+      c.shadowBlur = 0;
+      c.lineCap = 'butt';
+      // speed and gear
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#f6f2e6';
+      c.font = `700 ${Math.round(R * 0.5)}px ${FONT}`;
+      c.fillText(String(Math.round(Math.abs(v.speedF) * 3.6)), cx, cy - R * 0.04);
+      c.font = `600 ${Math.round(R * 0.13)}px ${FONT}`;
+      c.fillStyle = 'rgba(241,238,228,0.55)';
+      c.fillText('km/h', cx, cy + R * 0.26);
+      const gl = v.gearLabel || 'A1';
+      c.font = `700 ${Math.round(R * 0.24)}px ${FONT}`;
+      c.fillStyle = gl === 'R' ? '#ff6a5a' : gl === 'L' ? '#62e0d0' : '#ffb35c';
+      c.fillText(gl, cx, cy + R * 0.7);
+      // warning lamps across the top of the dial, lit only when needed
+      const fuelLow = v.fuel / sp.fuelCap < 0.15,
+        dmg = v.damage / sp.dmgMax;
+      const blink = this.t % 0.8 < 0.5;
+      const warn = [];
+      if (v.lights) warn.push(['LIGHTS', 'green']);
+      if (fuelLow) warn.push(['FUEL', 'amber', v.fuel / sp.fuelCap < 0.06 && !blink]);
+      if (dmg > 0.6) warn.push(['ENGINE', 'red', dmg > 0.9 && !blink]);
+      if (v.airDown) warn.push(['AIR', 'amber']);
+      if (v.tow || v.towedBy) warn.push(['TOW', 'teal']);
+      if (warn.length) {
+        const lh = Math.round(R * 0.16),
+          lw = R * 0.42,
+          gap = R * 0.04;
+        const n = Math.min(3, warn.length),
+          x0 = cx - (n * lw + (n - 1) * gap) / 2;
+        for (let i = 0; i < n; i++) this.lamp(c, x0 + i * (lw + gap), cy - R * 0.5 - lh / 2, lw, lh, warn[i][0], !warn[i][2], warn[i][1]);
+      }
+      if (!this.pods) return;
+      const pw = this.pw;
+      // ---- traction pod: top-down chassis, each wheel coloured by how it is gripping
+      const lampsOn = pw >= 64;
+      const top = H * 0.12 + Math.max(16, H * 0.15),
+        bot = H * 0.96 - (lampsOn ? Math.max(15, H * 0.16) : 6);
+      let zf = -1e9,
+        zr = 1e9,
+        xm = 0,
+        wr = 0.5,
+        wwid = 0.3;
+      for (const w of v.wheels) {
+        zf = Math.max(zf, w.z);
+        zr = Math.min(zr, w.z);
+        xm = Math.max(xm, Math.abs(w.x));
+        wr = w.r || sp.wheelR || wr;
+        wwid = sp.wheelW || wwid;
+      }
+      const len = Math.max(sp.size[2], zf - zr + 2 * wr),
+        wid = 2 * xm + wwid;
+      const sc = Math.min((pw - 14) / wid, (bot - top) / (len + 0.2));
+      const px = 1 + pw / 2,
+        pz = (top + bot) / 2 + ((zf + zr) / 2) * sc;
+      c.strokeStyle = 'rgba(241,238,228,0.3)';
+      c.lineWidth = 1;
+      rr(c, px - (sp.size[0] * sc) / 2, pz - (sp.size[2] / 2) * sc, sp.size[0] * sc, sp.size[2] * sc, 4);
+      c.stroke();
+      // drive line: the front half lights up when AWD is on
+      c.lineWidth = 2;
+      c.strokeStyle = 'rgba(255,176,46,0.75)';
+      c.beginPath();
+      c.moveTo(px, pz - ((zr + zf) / 2) * sc);
+      c.lineTo(px, pz - zr * sc);
+      c.stroke();
+      c.strokeStyle = v.awd ? 'rgba(255,176,46,0.75)' : 'rgba(241,238,228,0.15)';
+      c.beginPath();
+      c.moveTo(px, pz - ((zr + zf) / 2) * sc);
+      c.lineTo(px, pz - zf * sc);
+      c.stroke();
+      const ww = Math.max(4, wwid * sc),
+        wh = Math.max(7, wr * 2 * sc);
+      for (const w of v.wheels) {
+        const x = px - w.x * sc,
+          y = pz - w.z * sc;
+        // the axle: amber across when the diff is locked
+        if (w.x > 0) {
+          c.strokeStyle = v.diff ? 'rgba(255,176,46,0.9)' : 'rgba(241,238,228,0.18)';
+          c.lineWidth = v.diff ? 2.5 : 1.5;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(px + w.x * sc, y);
+          c.stroke();
+        }
+        const slip = Math.abs(w.slip || 0);
+        let col = '#3fd68a';
+        if (!w.grounded) col = null;
+        else if (slip > 2.5) col = '#ff4d3d';
+        else if (slip > 0.8) col = '#ffb02e';
+        rr(c, x - ww / 2, y - wh / 2, ww, wh, Math.min(3, ww / 2));
+        if (col) {
+          c.fillStyle = col;
+          c.globalAlpha = w.driven ? 0.95 : 0.6;
+          c.fill();
+          c.globalAlpha = 1;
+          // how deep the tyre sits in the ground
+          const dk = DR.clamp((w.depth || 0) / (wr * 0.9), 0, 1);
+          if (dk > 0.04) {
+            c.save();
+            c.clip();
+            c.fillStyle = 'rgba(70,46,24,0.9)';
+            c.fillRect(x - ww / 2, y + wh / 2 - wh * dk, ww, wh * dk);
+            c.restore();
+          }
+        }
+        rr(c, x - ww / 2, y - wh / 2, ww, wh, Math.min(3, ww / 2));
+        c.strokeStyle = col ? 'rgba(0,0,0,0.5)' : 'rgba(241,238,228,0.55)';
+        c.lineWidth = 1;
+        c.stroke();
+      }
+      const lh = Math.max(11, Math.round(H * 0.11)),
+        ly = H * 0.96 - lh - Math.max(4, H * 0.04),
+        lw = (pw - 12) / 2;
+      if (lampsOn) {
+        this.lamp(c, 5, ly, lw, lh, 'AWD', v.awd, 'green');
+        this.lamp(c, 7 + lw, ly, lw, lh, 'DIFF', v.diff, 'amber');
+      }
+      // ---- tilt pod: rear view of the truck rolled by the body angle, pitch below
+      const q = v.quat;
+      // body +x is its left side, +z its nose: roll > 0 when the left side is up
+      const roll = Math.asin(DR.clamp(2 * (q.x * q.y + q.w * q.z), -1, 1)),
+        pitch = Math.asin(DR.clamp(2 * (q.y * q.z - q.w * q.x), -1, 1));
+      const rd = Math.abs(roll) * 57.3,
+        pd = pitch * 57.3;
+      const sev = Math.max(rd / 32, Math.abs(pd) / 36);
+      const tcol = sev > 1 ? (blink ? '#ff4d3d' : '#ff8a7a') : sev > 0.7 ? '#ffb02e' : '#f1eee4';
+      const tx = this.tx,
+        tcy = this.tcy,
+        trd = this.trd;
+      c.save();
+      c.translate(tx, tcy);
+      c.rotate(roll);
+      const bw = trd * 1.05,
+        bh = trd * 0.42;
+      c.fillStyle = tcol;
+      c.globalAlpha = 0.92;
+      rr(c, -bw / 2, -bh * 0.9, bw, bh * 0.75, 2);
+      c.fill();
+      rr(c, -bw * 0.3, -bh * 1.45, bw * 0.6, bh * 0.6, 2);
+      c.fill();
+      c.globalAlpha = 1;
+      c.fillStyle = '#15160f';
+      c.strokeStyle = tcol;
+      c.lineWidth = 1.2;
+      for (const s of [-1, 1]) {
+        rr(c, s * bw * 0.36 - bw * 0.12, -bh * 0.3, bw * 0.24, bh * 0.75, 2);
+        c.fill();
+        c.stroke();
+      }
+      c.restore();
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.font = `700 ${Math.round(Math.max(10, H * 0.105))}px ${FONT}`;
+      c.fillStyle = tcol;
+      const tyy = tcy + trd * 0.62;
+      c.fillText(`${rd < 0.5 ? '' : roll > 0 ? '▸ ' : '◂ '}${Math.round(rd)}°`, tx - pw * 0.2, tyy);
+      c.fillStyle = Math.abs(pd) > 26 ? tcol : 'rgba(241,238,228,0.75)';
+      c.fillText(`${Math.abs(pd) < 0.5 ? '' : pd > 0 ? '▴ ' : '▾ '}${Math.round(Math.abs(pd))}°`, tx + pw * 0.22, tyy);
+      if (lampsOn) {
+        const rx = W - 1 - pw + 4;
+        this.lamp(c, rx, ly, lw, lh, 'LOW', v.gear === 'L', 'teal');
+        this.lamp(c, rx + lw + 2, ly, lw, lh, 'WINCH', !!v.winch, 'blue');
+      }
+    }
+  }
+  DR.Dash = Dash;
+
   class HUD {
     constructor() {
       this.el = {};
-      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn']) this.el[id] = $(id);
+      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn', 'compHdg']) this.el[id] = $(id);
+      this.cluster = new Dash();
       this.buildCompass();
       this.cache = {};
       this.popQ = [];
@@ -504,10 +878,13 @@
       const labels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
       this.ppd = 1.6; // pixels per degree
       let html = '';
-      for (let d = -360; d <= 720; d += 15) {
+      for (let d = -360; d <= 720; d += 5) {
         const n = ((d % 360) + 360) % 360;
         const lab = labels[n];
-        html += lab ? `<span class="${lab.length === 1 ? 'c' : ''}" style="left:${(d + 360) * this.ppd}px">${lab}</span>` : `<span class="t" style="left:${(d + 360) * this.ppd}px">|</span>`;
+        const x = (d + 360) * this.ppd;
+        if (lab) html += `<span class="${lab.length === 1 ? 'c' : 'ic'}" style="left:${x}px">${lab}</span>`;
+        else if (n % 15 === 0) html += `<span class="n" style="left:${x}px">${n}</span>`;
+        else html += `<i style="left:${x}px"></i>`;
       }
       s.innerHTML = html;
     }
@@ -536,14 +913,6 @@
       this.set('dmgT', e.dmgTxt, Math.round(dp * 100) + '%');
       this.set('spd', e.spd, String(Math.round(Math.abs(v.speedF) * 3.6)));
       this.set('gear', e.gearTxt, v.gearLabel || 'A1');
-      // rev counter arc
-      const rf = DR.clamp((v.rpm - 0.12) / 1.0, 0, 1);
-      this.set('rpm', e.rpmArc, (rf * 100).toFixed(1) + ' 100', 'strokeDasharray');
-      const red = rf > 0.86;
-      if (this.cache.red !== red) {
-        this.cache.red = red;
-        e.speed.classList.toggle('redline', red);
-      }
       this.set('gearBtn', e.gearBtnTxt, v.gear === 'A' ? 'Auto' : v.gear === 'L' ? 'Low' : 'Rev');
       this.pressed(e.tAwd, v.awd);
       this.pressed(e.tDiff, v.diff);
@@ -562,6 +931,7 @@
       const bearing = ((Math.atan2(fwdX, -fwdZ) * 180) / Math.PI + 360) % 360;
       const w = e.compStrip.parentElement.clientWidth;
       this.set('comp', e.compStrip, `translateX(${(w / 2 - (bearing + 360) * this.ppd).toFixed(1)}px)`, 'transform');
+      this.set('hdg', e.compHdg, String(Math.round(bearing) % 360).padStart(3, '0'));
       if (objective && objective.target) {
         const t = objective.target;
         const ob = ((Math.atan2(t.x - focusPos.x, -(t.z - focusPos.z)) * 180) / Math.PI + 360) % 360;
@@ -582,6 +952,10 @@
       const pr = objective && objective.prog !== undefined ? objective.prog : -1;
       this.set('objP', e.objBarT, pr < 0 ? 'none' : '', 'display');
       if (pr >= 0) this.set('objB', e.objBar, `scaleX(${pr.toFixed(3)})`, 'transform');
+    }
+    // the instrument cluster redraws every frame
+    dash(v, dt) {
+      this.cluster.draw(v, dt);
     }
     career(p) {
       const r = p.rankInfo();
