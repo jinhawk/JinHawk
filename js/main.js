@@ -323,6 +323,7 @@
       await frame();
       this.buildFleet();
       this.particles = new DR.Particles(this.scene, 2000);
+      this.clods = new DR.MudClods(this.scene, this.qName === 'high' ? 420 : this.qName === 'medium' ? 260 : 150, W);
       this.rope = new DR.Rope(this.scene);
       this.cam = new CamCtl(this.camera, W);
       this.cam.yaw = 2.3;
@@ -1257,7 +1258,26 @@
           const amt = (soft ? 1 : 0.3) * (Math.max(0, sl - 0.7) * 0.9 + (soft ? spd * 0.12 : 0)) * dt * 30;
           if (soft) splash += Math.min(1, sl * 0.12);
           const snow = w.mat === M.SNOW;
-          const mudCol = () => (snow ? 0xe8eae8 : soft ? (Math.random() < 0.5 ? 0x2a2016 : 0x3a2d20) : 0x56473a);
+          const mudCol = () => (snow ? 0xe8eae8 : soft ? (Math.random() < 0.5 ? 0x251d15 : 0x31271d) : 0x4c4034);
+          // proper lumps: lit 3D clods leave the top of a spinning tyre and land as splats
+          if (soft || w.mat === M.DIRT) {
+            const ca = amt * (soft ? 0.45 : 0.15);
+            for (let k = 0; k < Math.min(3, ca); k++) {
+              if (Math.random() > ca - k) break;
+              // mud leaves the tread behind the contact patch, along the tyre's surface: low and
+              // back off a spinning wheel (roost), up and over when it rolls
+              const th = 0.3 + Math.random() * 1.1;
+              const bx = -w.fw.x * dirS,
+                bz = -w.fw.z * dirS;
+              const tang = Math.abs(w.omega * w.r) * (0.55 + Math.random() * 0.25) + 0.6;
+              const lat = (Math.random() - 0.5) * w.wid;
+              this.clods.emit(
+                w.cp.x + bx * Math.sin(th) * w.r + w.side.x * lat, w.cp.y + w.r - Math.cos(th) * w.r, w.cp.z + bz * Math.sin(th) * w.r + w.side.z * lat,
+                bx * tang * Math.cos(th) + w.side.x * (Math.random() - 0.5) * 1.6 + v.vel.x, tang * Math.sin(th) + Math.random() * 1.2, bz * tang * Math.cos(th) + w.side.z * (Math.random() - 0.5) * 1.6 + v.vel.z,
+                0.035 + Math.random() * 0.06 + (w.clog || 0) * 0.04, mudCol()
+              );
+            }
+          }
           for (let k = 0; k < Math.min(6, amt); k++) {
             if (Math.random() > amt - k) break;
             const kick = Math.min(sl, 7) * 0.55;
@@ -1271,9 +1291,17 @@
               mudCol(), 0.95, 0.05 + Math.random() * 0.09 + (w.clog || 0) * 0.05, 1.2, { grav: 9.8, drag: 0.3 }
             );
           }
-          // rolling through slop throws a fine sheet of spray out to the side
+          // rolling through slop throws a fine sheet of spray out to the side, with a few lumps
           if (soft && spd > 1.5) {
             const sh = Math.min(5, (spd - 1.5) * dt * 26 * (0.5 + DR.weather.wet * 0.5));
+            if (Math.random() < sh * 0.25) {
+              const out = w.left ? 1 : -1;
+              this.clods.emit(
+                w.cp.x + w.side.x * out * w.wid * 0.6, w.cp.y + 0.08, w.cp.z + w.side.z * out * w.wid * 0.6,
+                w.side.x * out * (1.2 + Math.random() * 2.2) + v.vel.x * 0.5, 1.1 + Math.random() * 2.2, w.side.z * out * (1.2 + Math.random() * 2.2) + v.vel.z * 0.5,
+                0.03 + Math.random() * 0.05, mudCol()
+              );
+            }
             for (let k = 0; k < sh; k++) {
               if (Math.random() > sh - k) break;
               const out = w.left ? 1 : -1;
@@ -1297,7 +1325,7 @@
           sa = Math.sin(a);
         const dx = w.fw.x * ca * w.r,
           dz = w.fw.z * ca * w.r;
-        P.emit(hub.x + dx, hub.y + sa * w.r, hub.z + dz, w.fw.x * ca * rim * 0.6 - w.fw.x * sa * rim * 0.4, sa * rim * 0.5 + 1.5, w.fw.z * ca * rim * 0.6 - w.fw.z * sa * rim * 0.4, 0x3a2c1f, 0.95, 0.06 + w.clog * 0.07, 1.2, { grav: 9.8, drag: 0.2 });
+        this.clods.emit(hub.x + dx, hub.y + sa * w.r, hub.z + dz, w.fw.x * ca * rim * 0.6 - w.fw.x * sa * rim * 0.4 + v.vel.x * 0.7, sa * rim * 0.5 + 1.5, w.fw.z * ca * rim * 0.6 - w.fw.z * sa * rim * 0.4 + v.vel.z * 0.7, 0.04 + w.clog * 0.06, 0x3a2c1f);
       }
       // drips: fresh mud and water run off the underside once the truck climbs out
       if (v.submerged > 0.05) this.dripT = 5;
@@ -1362,6 +1390,7 @@
       this.cam.update(dt, v, !this.playing);
       const splash = run ? this.effects(dt, v) : 0;
       this.particles.update(dt, this.T);
+      this.clods.update(dt, this.T);
       this.scenery.setWeather(this.weather.rain, this.weather.wet);
       this.scenery.update(dt, this.camera, v.model.group.position);
       this.hud.tick(dt);

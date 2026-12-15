@@ -118,6 +118,168 @@
   }
   DR.Particles = Particles;
 
+  // Lumps of mud: lit, tumbling 3D clods thrown by the tyres. When one lands it flattens into a
+  // wet splat stuck to the ground, sinks a little and fades. Wet mud is glossy, so they catch
+  // the sky and the sun like the real thing.
+  function clodGeo() {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    const P = g.attributes.position;
+    const n = DR.makeNoise(611);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i),
+        y = P.getY(i),
+        z = P.getZ(i);
+      const d = 0.82 + n(x * 1.7 + 3, z * 1.7 + y * 1.3) * 0.32 + n(x * 4, y * 4 + z) * 0.08;
+      P.setXYZ(i, x * d * 1.15, y * d * 0.85, z * d);
+    }
+    g.computeVertexNormals();
+    // smooth shading across the icosphere's split vertices
+    const N = g.attributes.normal,
+      acc = new Map(),
+      key = (i) => `${Math.round(P.getX(i) * 1e3)},${Math.round(P.getY(i) * 1e3)},${Math.round(P.getZ(i) * 1e3)}`;
+    for (let i = 0; i < P.count; i++) {
+      const k = key(i),
+        a = acc.get(k) || [0, 0, 0];
+      a[0] += N.getX(i);
+      a[1] += N.getY(i);
+      a[2] += N.getZ(i);
+      acc.set(k, a);
+    }
+    for (let i = 0; i < P.count; i++) {
+      const a = acc.get(key(i)),
+        l = Math.hypot(a[0], a[1], a[2]) || 1;
+      N.setXYZ(i, a[0] / l, a[1] / l, a[2] / l);
+    }
+    return g;
+  }
+  class MudClods {
+    constructor(scene, n, W) {
+      this.n = n;
+      this.W = W;
+      this.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0, envMapIntensity: 0.8 });
+      this.mesh = new THREE.InstancedMesh(clodGeo(), this.mat, n);
+      this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+      this.mesh.frustumCulled = false;
+      this.mesh.receiveShadow = true;
+      this.p = new Float32Array(n * 3);
+      this.v = new Float32Array(n * 3);
+      this.r = new Float32Array(n * 3);
+      this.w = new Float32Array(n * 3);
+      this.nrm = new Float32Array(n * 3);
+      this.sz = new Float32Array(n);
+      this.life = new Float32Array(n);
+      this.st = new Uint8Array(n);
+      this.next = 0;
+      this.live = 0;
+      this.m = new THREE.Matrix4();
+      this.q = new THREE.Quaternion();
+      this.e = new THREE.Euler();
+      this.vp = new THREE.Vector3();
+      this.vs = new THREE.Vector3();
+      this.vn = new THREE.Vector3();
+      this.up = new THREE.Vector3(0, 1, 0);
+      this.q2 = new THREE.Quaternion();
+      this.c = new THREE.Color();
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, zero);
+      scene.add(this.mesh);
+    }
+    emit(x, y, z, vx, vy, vz, size, hex) {
+      const i = this.next;
+      this.next = (this.next + 1) % this.n;
+      const o = i * 3;
+      this.p[o] = x;
+      this.p[o + 1] = y;
+      this.p[o + 2] = z;
+      this.v[o] = vx;
+      this.v[o + 1] = vy;
+      this.v[o + 2] = vz;
+      for (let k = 0; k < 3; k++) {
+        this.r[o + k] = Math.random() * 6.28;
+        this.w[o + k] = (Math.random() - 0.5) * 22;
+      }
+      this.sz[i] = size;
+      this.life[i] = 4;
+      this.st[i] = 1;
+      // a little variation: wetter and darker, or drier and lighter
+      this.c.set(hex).multiplyScalar(0.85 + Math.random() * 0.3);
+      this.mesh.setColorAt(i, this.c);
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+    update(dt, T) {
+      const W = this.W;
+      let any = 0;
+      for (let i = 0; i < this.n; i++) {
+        const st = this.st[i];
+        if (!st) continue;
+        const o = i * 3;
+        const P = this.p,
+          V = this.v;
+        let s = this.sz[i];
+        if (st === 1) {
+          // flying: gravity, a little air drag, tumbling
+          const dr = 1 / (1 + 0.25 * dt);
+          V[o] *= dr;
+          V[o + 1] = V[o + 1] * dr - 9.8 * dt;
+          V[o + 2] *= dr;
+          P[o] += V[o] * dt;
+          P[o + 1] += V[o + 1] * dt;
+          P[o + 2] += V[o + 2] * dt;
+          for (let k = 0; k < 3; k++) this.r[o + k] += this.w[o + k] * dt;
+          this.life[i] -= dt;
+          const h = T.height(P[o], P[o + 2]);
+          if (P[o + 1] - s * 0.4 < h) {
+            const wl = W ? W.waterAt(P[o], P[o + 2]) : -1e9;
+            if (h < wl - 0.02 || this.life[i] <= 0) {
+              this.kill(i);
+              continue;
+            }
+            // splat: flattened onto the ground, lying along the slope
+            this.st[i] = 2;
+            T.normal(P[o], P[o + 2], this.vn);
+            this.nrm[o] = this.vn.x;
+            this.nrm[o + 1] = this.vn.y;
+            this.nrm[o + 2] = this.vn.z;
+            P[o + 1] = h + s * 0.12;
+            this.r[o + 1] = Math.random() * 6.28;
+            this.life[i] = 7 + Math.random() * 12;
+            this.sz[i] = s *= 1.25;
+          }
+          this.e.set(this.r[o], this.r[o + 1], this.r[o + 2]);
+          this.q.setFromEuler(this.e);
+          this.vs.set(s, s * 0.85, s);
+        } else {
+          // stuck: sinks into the ground and fades away
+          this.life[i] -= dt;
+          if (this.life[i] <= 0) {
+            this.kill(i);
+            continue;
+          }
+          P[o + 1] -= dt * 0.004;
+          this.vn.set(this.nrm[o], this.nrm[o + 1], this.nrm[o + 2]);
+          this.q.setFromUnitVectors(this.up, this.vn);
+          this.e.set(0, this.r[o + 1], 0);
+          this.q.multiply(this.q2.setFromEuler(this.e));
+          const f = Math.min(1, this.life[i] / 2);
+          this.vs.set(s * f, s * 0.22 * f, s * 0.9 * f);
+        }
+        this.vp.set(P[o], P[o + 1], P[o + 2]);
+        this.m.compose(this.vp, this.q, this.vs);
+        this.mesh.setMatrixAt(i, this.m);
+        any = 1;
+      }
+      if (any || this.live) this.mesh.instanceMatrix.needsUpdate = true;
+      this.live = any;
+    }
+    kill(i) {
+      this.st[i] = 0;
+      this.m.makeScale(0, 0, 0);
+      this.mesh.setMatrixAt(i, this.m);
+    }
+  }
+  DR.MudClods = MudClods;
+
   class Rope {
     constructor(scene) {
       const g = new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true);

@@ -77,11 +77,17 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
       sh.uniforms.uMudWet = U.wet || { value: 0 };
       sh.uniforms.uWear = { value: tex };
       sh.uniforms.uWearK = { value: wear };
+      if (U.wh) {
+        sh.uniforms.uWh = U.wh;
+        sh.uniforms.uWhN = U.whN;
+        sh.uniforms.uWhR = U.whR;
+        sh.defines = Object.assign(sh.defines || {}, { MUD_WHEELS: 1 });
+      }
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet, uWearK;\nuniform vec3 uMudCol;\nuniform sampler2D uWear;\n' + NOISE_GLSL +
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet, uWearK;\nuniform vec3 uMudCol;\nuniform sampler2D uWear;\n#ifdef MUD_WHEELS\nuniform vec3 uWh[8];\nuniform int uWhN;\nuniform float uWhR;\n#endif\n' + NOISE_GLSL +
           `vec3 wearTri(float sc){ vec3 bw = abs(normalize(vBN)); bw = pow(bw, vec3(4.0)); bw /= (bw.x + bw.y + bw.z + 1e-4);
   return texture2D(uWear, vBP.zy * sc).rgb * bw.x + texture2D(uWear, vBP.xz * sc).rgb * bw.y + texture2D(uWear, vBP.xy * sc).rgb * bw.z; }`)
         .replace(
@@ -104,6 +110,20 @@ float mS = drNoise(vec3(vBP.x*13.0, vBP.y*1.6, vBP.z*13.0));
 float mudK = smoothstep(0.22, 0.6, clamp(uMud*uMudK*1.7 - mH*1.25 + (mN-0.5)*0.75 + (mS-0.5)*0.5, 0.0, 1.0));
 float speck = smoothstep(0.74, 0.8, drNoise(vBP*17.0 + 3.1)) * clamp(uMud*uMudK*1.6 - mH*1.3, 0.0, 1.0);
 mudK = max(mudK, speck * 0.9);
+#ifdef MUD_WHEELS
+// splash zones: the tyres throw mud into their arches and onto the panels just behind them
+float wd = 1e3;
+for (int i = 0; i < 8; i++) {
+  if (i >= uWhN) break;
+  vec3 dw = vBP - uWh[i];
+  dw.z = dw.z < 0.0 ? dw.z * 0.55 : dw.z * 1.3;
+  dw.x *= 0.7;
+  wd = min(wd, length(dw));
+}
+float arch = 1.0 - smoothstep(uWhR * 0.9, uWhR * 2.3, wd);
+float splat = smoothstep(0.25, 0.7, arch * uMud * uMudK * 1.9 + (mN - 0.5) * 0.7 + (drNoise(vBP * 23.0) - 0.5) * 0.45);
+mudK = max(mudK, splat * 0.95);
+#endif
 // flung mud sticks to the sides and the undersides more than to the tops
 mudK *= mix(1.0, 0.4, smoothstep(0.55, 0.95, vBN.y));
 diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet), mudK);`
@@ -129,7 +149,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
 }`
         );
     };
-    mat.customProgramCacheKey = () => 'mud' + (strength || 1) + '_' + wear;
+    mat.customProgramCacheKey = () => 'mud' + (strength || 1) + '_' + wear + (U.wh ? 'w' : '');
     return mat;
   };
 
@@ -1206,6 +1226,20 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
   };
 
   // ---------------------------------------------------------------- model assembly
+  // where the tyres sit (vehicle frame, at rest): the body mud collects around them
+  function wheelUniforms(spec, U) {
+    const wh = [];
+    for (const a of spec.axles) {
+      const y = (a.y !== undefined ? a.y : spec.mountY || 0) - spec.restLen * 0.6;
+      for (const sd of [1, -1]) wh.push(new V3((sd * (a.track || spec.track)) / 2, y, a.z));
+    }
+    while (wh.length < 8) wh.push(new V3(0, -99, 0));
+    U.wh = { value: wh.slice(0, 8) };
+    U.whN = { value: Math.min(8, spec.axles.length * 2) };
+    U.whR = { value: spec.wheelR };
+    return U;
+  }
+
   // ---------------------------------------------------------------- the Hare's detailed model
   // Built from assets/hare (see js/hare.js): a body shell with its own artwork, one wheel used
   // four times, live axles that ride on the wheels, and springs, dampers, links and propshafts
@@ -1310,7 +1344,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
-    const U = { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } };
+    const U = wheelUniforms(spec, { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } });
     const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const hm = hareMaterials(look, U, WU);
     const bm = makeMats(look, U);
@@ -1493,7 +1527,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const group = new THREE.Group();
     const body = new THREE.Group();
     group.add(body);
-    const U = { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } };
+    const U = wheelUniforms(spec, { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } });
     const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const mats = makeMats(look, U);
     const ctx = { body, mats };
