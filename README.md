@@ -1,6 +1,6 @@
 # Deep Rut
 
-A mobile-first 3D off-road mud-trucking game that runs in the browser. You build up a fleet of six trucks and haul cargo across the Kova valley: a river that splits the map and has to be forded, bogs lying across the roads, a lake, steep logging roads with worn ruts, rounded granite domes, rock-step trails, a switchback climb to a snowy radio mast and Eagle ledge, a shelf road one truck wide cut into a cliff face.
+A mobile-first 3D off-road mud-trucking game that runs in the browser. You build up a fleet of six trucks and haul cargo across the Kova valley: spruce taiga with logging roads cut into deep, sticky mud, a river that splits the map and has to be forded over river stones, fens of black water and reeds, a lake with a shore ford, rounded granite domes, rock-step trails, a switchback climb to a snowy radio mast, Eagle ledge (a shelf road one truck wide cut into a cliff face), and in the south-east a red-rock desert of sandstone terraces, mesas, dunes and a narrow canyon pass.
 
 ## Play
 
@@ -26,8 +26,9 @@ It's also a PWA (`manifest.webmanifest`): on a phone, "Add to Home Screen" gives
 | Gear | G | Auto → Low → Reverse |
 | Winch, then hold Reel | Q, then hold E | Hook the nearest tree, post or truck and pull |
 | Drag the screen / pinch | Mouse drag / wheel | Orbit and zoom the camera |
-| Lights / View / Switch | L / C / V | Headlights, cab view, next truck |
-| Action buttons | Enter / \ | Load, deliver, repair, refuel, take the wheel, start a trial, enter the workshop |
+| Lights / View / Switch | L / C / V | Headlights, camera view (chase, close chase, wide, driver's seat), next truck |
+| Air down (with the kit fitted) | P | Drop tyre pressure for sand and mud, pump back up for speed |
+| Action buttons | Enter / \ | Load, deliver, repair, refuel, take the wheel, hook or unhook a tow strap, start a trial, enter the workshop |
 | ☰ | Esc or M | Map, contracts, garage, workshop, records, settings |
 | | R | Recover the truck where it is |
 
@@ -37,7 +38,8 @@ It's also a PWA (`manifest.webmanifest`): on a phone, "Add to Home Screen" gives
 - **Cargo:** logs, stone blocks, planks, fuel barrels and supply crates. Heavy cargo makes a truck sink deeper. Rolling over spills the load.
 - **Contracts:** 16 jobs that open one after another: scouting lookouts, hauling across the river, recovering trucks, a pallet over Eagle ledge, and a season finale. Endless side jobs pay by distance and weight, and a route line on the map shows the way by road.
 - **Money and ranks:** contracts, caches, trials and achievements pay money and XP. Higher ranks unlock trucks, upgrades and harder contracts.
-- **Khan Bahadar Autos:** a roadside 4x4 workshop just east of the depot. Drive into its yard and press *Enter Khan Bahadar Autos* to fit suspension lifts (+5/+10 cm), oversize tyres (+6/+12 %), tyres, engine, fuel tank, snorkel, winch and diff lock, and to repaint (ten colours; the Hare also takes a roof colour and its retro stripes on or off). Lifts and tyres change the physics: clearance, flotation and a higher centre of mass.
+- **Khan Bahadar Autos:** a roadside 4x4 workshop just east of the depot. Drive into its yard and press *Enter Khan Bahadar Autos* to fit suspension lifts (+5/+10 cm), oversize tyres (+6/+12 %), five tyre types (all-terrain, mud-terrain, extreme mud, sand paddle, rock crawler, each with its own grip on mud, sand and rock and its own tread marks), rim colours, skid plates, a roof light bar, crawler gears, an air-down kit, engine, fuel tank, snorkel, winch and diff lock, and to repaint (ten colours; the Hare also takes a roof colour and its retro stripes on or off). Lifts and tyres change the physics: clearance, flotation and a higher centre of mass.
+- **Towing:** park near a stuck truck and press *Tow strap* to hook a stretchy recovery strap between the two. Take up the slack gently and pull; the strap snaps if you yank it.
 - **Timed trials:** five point-to-point runs with gold, silver and bronze times, including a river crossing, the mast climb and Eagle ledge.
 - **Supply caches:** 36 crates hidden off the roads.
 - **Achievements:** 16 to collect.
@@ -47,14 +49,14 @@ The career saves to localStorage automatically.
 
 ## How it works
 
-- `js/terrain.js`: a 768 m heightfield (with a shader for wheel-worn roads, gravel, lumpy wet mud and puddles that fill in the rain) at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss, snow). Tyres sink, push berms and dig ruts that stay.
-- `js/world.js`: the Kova valley plan and its procedural generation (river and lake, mountains, weathered rock domes, a switchback climb, the Eagle ledge shelf road with widened hairpins and bare rock walls, rock steps on the trails, roads solved for grade with cuttings and embankments, fords, bogs and mud pits, ponds, forest, camps and the workshop yard, caches), seeded so it's the same every time.
-- `js/vehicle.js`: specs, upgrades and custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tyre forces with load sensitivity, dampers that resist rebound more than bump, anti-roll, an engine torque curve with flywheel inertia and a power limit (heavy trucks crawl up long grades), open and locked differentials, auto (with timed shifts), low and reverse gears, mud suction and tyre clogging, buoyancy, water intake, the winch rope (to trees or other trucks), collisions and damage.
-- `js/models.js`: detailed truck models with working suspension, steering, wipers, beacons and winch drums. Cabs rock on their mounts, loads shift against their straps, whip antennas swing and tyres squash under load. Mud creeps up the body and gathers in the wheel arches and behind the wheels, wet and shiny when fresh.
+- `js/terrain.js`: a 768 m heightfield (with a shader for wheel-worn roads, gravel, lumpy wet mud, puddles that fill in the rain, rippled sand and banded red rock) at 0.5 m resolution with materials (grass, dirt, mud, deep mud, rock, gravel, moss, snow, sand, red rock). Tyres sink, push berms and dig ruts that stay.
+- `js/world.js`: the Kova valley plan and its procedural generation (river and lake, mountains, weathered rock domes, a switchback climb, the Eagle ledge shelf road with widened hairpins and bare rock walls, rock steps on the trails, roads solved for grade with cuttings and embankments, fords with river stones, bogs and mud pits, fens of pools, reeds and dead snags, ponds, deadfall across the trails, the red-rock desert with terraces, mesas, dunes, rock gates and the narrows, forest, camps, the workshop yard and the desert outpost, caches), seeded so it's the same every time.
+- `js/vehicle.js`: specs, upgrades and custom rigid-body physics at 120 Hz, with raycast suspension, slip-based tyre forces with load sensitivity, dampers that resist rebound more than bump, anti-roll, an engine torque curve with flywheel inertia and a power limit (heavy trucks crawl up long grades), open and locked differentials, auto (with timed shifts), a belt CVT on the buggy, low and reverse gears, grip that changes with tyre type, tyre pressure and steering wiggle on soft ground, mud suction and tyre clogging, buoyancy, water intake, the winch rope (to trees or other trucks), the elastic tow strap, collisions and damage.
+- `js/models.js`: detailed truck models with working suspension, steering, wipers, beacons and winch drums. Cabs rock on their mounts, loads shift against their straps, whip antennas swing and tyres squash under load. Mud creeps up the body and gathers in the wheel arches and behind the wheels, wet and shiny when fresh; a per-truck mud map records where clods actually hit, drips run down the panels, and it dries, washes off in water and comes off at the service bay.
 - `js/hare.js`, `assets/hare/`: the Hare's detailed model, converted from a supplied 4x4 model: quantized meshes (an HD set and a lighter set for phones) and textures, with third-party badges, lettering and the plate replaced by the game's own. Its paint recolours through a mask so the weathering stays.
 - `js/progress.js`, `js/menu.js`: contracts, ranks, trials, caches, achievements, the garage and the save data.
-- `js/scenery.js`, `js/fx.js`: forest, rounded boulders, sky, river and ponds, rain, lit 3D mud clods that tumble off the tyres and land as wet splats, spray and drips, and synthesised sound (a diesel engine with injector clatter and turbo, gear shifts, air brakes, suspension clunks and rattles, gravel crunch, mud squelch, water and a reverse beeper).
-- `js/ui.js`, `js/main.js`: touch HUD, minimap with fog of war, camera, fleet, game loop and weather.
+- `js/scenery.js`, `js/fx.js`: spruce taiga (ragged drooping spruces and leafy birches and pines, with a near and a far level of detail), rounded boulders, sky, river and ponds, rain, lit 3D mud clods that tumble off the tyres and land as wet splats, spray and drips, tyre tracks printed with each tyre's tread that fade over minutes, and synthesised sound. Every truck has its own engine: the oscillator runs at the engine-cycle rate with an exhaust pulse at each firing angle of its cylinder layout (a V-twin buggy on a CVT, a cross-plane V8 Hare, four-, five- and six-cylinder diesels and a V8 diesel hauler), through a load-driven clipper and the exhaust's own resonances, with injector clatter, turbo whistle and surge, an engine brake, a cooling fan, gear shifts, air brakes, suspension clunks, gravel crunch, sand hiss, mud squelch, tread hum, water and a reverse beeper. The driver's seat hears the cab.
+- `js/ui.js`, `js/main.js`: touch HUD with an instrument cluster (tachometer scaled to each engine, speed and gear, a wheel traction display, a tilt meter and dashboard lamps), minimap with fog of war, four camera views, fleet, towing, game loop and weather.
 
 Graphics presets (Low, Medium, High) change resolution, shadows, grass, rain density and view distance. The game also adjusts resolution on the fly to hold the frame rate.
 
