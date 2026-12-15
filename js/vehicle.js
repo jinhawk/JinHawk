@@ -20,6 +20,7 @@
     otter: {
       id: 'otter',
       name: 'Otter swamp buggy',
+      cvt: true,
       role: 'Tube-frame buggy on four huge balloon tyres. Floats over bogs and swims across ponds, but skates on wet rock and carries nothing.',
       mass: 950,
       size: [2.3, 1.7, 3.5],
@@ -785,6 +786,11 @@
       } else if (dir < 0) {
         top = sp.revTop;
         mult = sp.low.mult * 0.85;
+      } else if (sp.cvt) {
+        // belt CVT: the ratio slides with road speed, so there are no shifts and no gaps in the pull
+        this.ag = 0;
+        top = sp.top * (this.airDown ? 0.72 : 1);
+        mult = DR.lerp(sp.low.mult * 0.85, 1, DR.smooth(0, 0.75, Math.abs(vF) / sp.top));
       } else {
         // simple 4-speed automatic
         const gt = AUTO_GEARS;
@@ -806,7 +812,7 @@
         top = gt[g] * sp.top * (this.airDown ? 0.72 : 1);
         mult = DR.lerp(sp.low.mult * 0.85, 1, g / 3);
       }
-      this.gearLabel = this.gear === 'A' ? (dir < 0 ? 'R' : 'A' + ((this.ag || 0) + 1)) : this.gear;
+      this.gearLabel = this.gear === 'A' ? (dir < 0 ? 'R' : sp.cvt ? 'A' : 'A' + ((this.ag || 0) + 1)) : this.gear;
       this.shiftT = Math.max(0, this.shiftT - dt);
       this.shiftCD -= dt;
       this.brk = brk;
@@ -997,7 +1003,9 @@
         a.wr.T = a.T * (1 - fl) * dir;
       }
       // revs follow the wheels through the gearbox, with some flywheel inertia
-      const rpmT = engineOK ? DR.clamp(0.16 + Math.min(ratio, 1.05) * 0.8 + this.thr * 0.12 * (this.shiftT > 0 ? 0.3 : 1), 0, 1.15) : 0;
+      let rpmT = engineOK ? DR.clamp(0.16 + Math.min(ratio, 1.05) * 0.8 + this.thr * 0.12 * (this.shiftT > 0 ? 0.3 : 1), 0, 1.15) : 0;
+      // a CVT holds the engine up in its power band as soon as the throttle opens
+      if (sp.cvt && engineOK) rpmT = Math.max(rpmT, 0.16 + this.thr * (0.52 + 0.3 * Math.min(ratio, 1)));
       this.rpm = DR.approach(this.rpm, rpmT, dt * (rpmT > this.rpm ? 2.4 : 3.6));
       const neutral = !!ctl.neutral;
       const engBrake = this.thr > 0.02 || neutral ? 0 : low ? 2.2 : 0.6;

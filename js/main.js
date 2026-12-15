@@ -1625,6 +1625,9 @@
       }
       this.rope.update(v, this.hintAnchor, this.t);
       this.strap.update(this.fleet);
+      // the driver's view hears the cab; the wide view sits further from the truck
+      this.audio.interior = this.cam.mode === 1;
+      this.audio.extGain = CAM_VIEWS[this.cam.view].id === 'wide' ? 0.8 : CAM_VIEWS[this.cam.view].id === 'close' ? 1.08 : 1;
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.audio.horn(run && this.input.horn);
       this.hudT -= dt;

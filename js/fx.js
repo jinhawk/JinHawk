@@ -604,28 +604,95 @@
   }
   DR.Rope = Rope;
 
-  // Synthesised sound: a diesel engine (firing pulses, injector clatter, exhaust roar, turbo),
-  // gear shifts, air brakes, suspension clunks and rattles, gravel crunch, mud squelch, water,
-  // winch, rain and a reverse beeper on the big trucks.
-  // Every truck has its own engine voice. wave: harmonic recipe of the firing pulses;
-  // cyl and idle/red set the pitch; lope: uneven firing (V8 burble, tractor chug) as a fraction of
-  // the volume; clat: diesel injector clatter; roar: exhaust; turbo; pops: crackle on the overrun;
-  // whine: gearbox whine; horn: [Hz...] and whether it is an air horn.
+  // Synthesised sound: engines, gear shifts, air brakes, suspension clunks and rattles, gravel crunch,
+  // sand hiss, mud squelch, tyre hum, water, winch, rain and a reverse beeper on the big trucks.
+  //
+  // Every truck has its own engine. The engine voice is one oscillator running at the engine-cycle rate
+  // (two crank turns) whose waveform holds an exhaust pulse at each firing angle of the cylinder layout,
+  // so a V-twin lopes, a cross-plane V8 burbles and a straight six hums, each in its own rhythm.
+  // That pulse train is driven into a soft clipper (harder under load), through a lowpass that opens
+  // with throttle, and through the exhaust's own resonances, which sit at fixed pitches.
+  // Noise chopped by the same pulses gives the exhaust roar, the intake growl and the diesel clatter.
+  //   layout: cylinder layout (LAYOUTS); vee: loudness of the far bank of a V; pw: exhaust pulse width
+  //   in crank degrees; spread/jit: cylinder-to-cylinder differences; idle/red: rpm range;
+  //   res: exhaust resonances [Hz, Q, level]; lp: lowpass range [closed, open] in Hz; drive: clipper
+  //   drive [off load, full load]; roar: exhaust noise; intake: [Hz, level] induction growl; clat:
+  //   injector clatter; turbo: whistle level and tw its top pitch; flutter: compressor surge on lift
+  //   instead of a blow-off hiss; pops: overrun crackle and rev limiter; whine: gearbox; fan: air-cooling
+  //   fan; sub: low rumble; rough: combustion unsteadiness; hunt: idle governor hunting; jake: engine
+  //   brake bark; cvt: belt whine; horn: [Hz...] and whether it is an air horn.
   DR.ENGINE_SOUND = {
-    otter: { wave: 'petrol', cyl: 4, idle: 1050, red: 6600, lope: 0.1, clat: 0.3, roar: 1.4, turbo: 0, pops: 1, whine: 0.3, gain: 0.85, horn: [560, 680], air: false, susp: 'coil' },
-    hare: { wave: 'petrol', cyl: 4, idle: 800, red: 4800, lope: 0.16, clat: 0.35, roar: 1.1, turbo: 0, pops: 0.4, whine: 0.45, gain: 0.95, horn: [430, 520], air: false, susp: 'leaf' },
-    badger: { wave: 'diesel', cyl: 6, idle: 700, red: 3000, lope: 0.08, clat: 1.0, roar: 1.0, turbo: 0.6, pops: 0, whine: 0.7, gain: 1.0, horn: [300, 380], air: false, susp: 'leaf' },
-    beaver: { wave: 'tractor', cyl: 6, idle: 650, red: 2300, lope: 0.25, clat: 1.4, roar: 0.9, turbo: 1.0, pops: 0, whine: 0.4, gain: 1.05, horn: [260], air: false, susp: 'leaf' },
-    moose: { wave: 'diesel', cyl: 6, idle: 620, red: 2600, lope: 0.1, clat: 1.2, roar: 1.1, turbo: 1.1, pops: 0, whine: 0.8, gain: 1.1, horn: [185, 233, 277], air: true, susp: 'leaf' },
-    bear: { wave: 'bigdiesel', cyl: 8, idle: 540, red: 2200, lope: 0.22, clat: 1.3, roar: 1.3, turbo: 1.7, pops: 0, whine: 1, gain: 1.2, horn: [156, 196, 233], air: true, susp: 'leaf' },
+    // side-by-side buggy: a high-revving 90-degree V-twin on a belt CVT, raspy open pipe
+    otter: { layout: 'v2', vee: 0.92, pw: 44, spread: 0.05, jit: 2, idle: 1250, red: 8200, res: [[150, 1.6, 0.45], [470, 3, 0.55], [1300, 2.2, 0.3]], lp: [900, 5000], drive: [0.9, 2.3], roar: 1.25, intake: [1500, 0.9], clat: 0, turbo: 0, tw: 0, flutter: 0, pops: 1, whine: 0.35, fan: 0, sub: 0.35, rough: 0.12, hunt: 0, jake: false, cvt: 1, gain: 1.0, horn: [600, 720], air: false, susp: 'coil' },
+    // the Hare: a petrol cross-plane V8, deep burble through the muffler, crackle on the overrun
+    hare: { layout: 'v8', vee: 0.5, pw: 56, spread: 0.08, jit: 2, idle: 720, red: 5600, res: [[92, 1.4, 0.9], [235, 2.4, 0.5], [640, 2, 0.18]], lp: [650, 3200], drive: [1.0, 2.1], roar: 1.1, intake: [880, 0.7], clat: 0, turbo: 0, tw: 0, flutter: 0, pops: 0.45, whine: 0.45, fan: 0, sub: 0.65, rough: 0.1, hunt: 0, jake: false, cvt: 0, gain: 0.95, horn: [430, 520], air: false, susp: 'coil' },
+    // light truck: a four-cylinder turbo diesel, clattery at idle, a busy whistle when it pulls
+    badger: { layout: 'i4', vee: 1, pw: 72, spread: 0.1, jit: 2, idle: 760, red: 3600, res: [[125, 1.5, 0.6], [380, 2.2, 0.35], [1500, 1.6, 0.15]], lp: [480, 2000], drive: [1.1, 1.8], roar: 1.0, intake: [0, 0], clat: 1.1, turbo: 0.85, tw: 5600, flutter: 1, pops: 0, whine: 0.7, fan: 0, sub: 0.5, rough: 0.06, hunt: 0.6, jake: false, cvt: 0, gain: 1.0, horn: [300, 380], air: false, susp: 'leaf' },
+    // forestry tractor: an air-cooled five-cylinder diesel with a vertical stack and a howling fan
+    beaver: { layout: 'i5', vee: 1, pw: 80, spread: 0.18, jit: 4, idle: 620, red: 2350, res: [[80, 1.2, 0.7], [205, 6, 0.65], [820, 2, 0.2]], lp: [420, 1700], drive: [1.2, 1.9], roar: 0.9, intake: [0, 0], clat: 1.5, turbo: 0.3, tw: 3400, flutter: 0, pops: 0, whine: 0.4, fan: 1, sub: 0.6, rough: 0.16, hunt: 1, jake: false, cvt: 0, gain: 1.05, horn: [260], air: false, susp: 'leaf' },
+    // logger: a big straight-six turbo diesel, smooth and deep, with an engine brake
+    moose: { layout: 'i6', vee: 1, pw: 66, spread: 0.07, jit: 1.5, idle: 600, red: 2500, res: [[72, 1.3, 0.8], [175, 2, 0.4], [560, 2, 0.15]], lp: [380, 1700], drive: [1.1, 1.7], roar: 1.1, intake: [0, 0], clat: 1.2, turbo: 1.1, tw: 4300, flutter: 1, pops: 0, whine: 0.8, fan: 0, sub: 0.7, rough: 0.05, hunt: 0.5, jake: true, cvt: 0, gain: 1.1, horn: [185, 233, 277], air: true, susp: 'leaf' },
+    // hauler: a V8 diesel, an uneven throb under a huge turbo, with an engine brake
+    bear: { layout: 'v8', vee: 0.72, pw: 70, spread: 0.08, jit: 2, idle: 540, red: 2200, res: [[58, 1.2, 0.9], [145, 1.8, 0.5], [470, 2, 0.15]], lp: [340, 1600], drive: [1.2, 1.8], roar: 1.3, intake: [0, 0], clat: 1.3, turbo: 1.7, tw: 3700, flutter: 1, pops: 0, whine: 1, fan: 0, sub: 0.9, rough: 0.07, hunt: 0.5, jake: true, cvt: 0, gain: 1.2, horn: [156, 196, 233], air: true, susp: 'leaf' },
   };
-  const WAVES = {
-    diesel: (n) => (n % 2 ? 1 : 0.6) / Math.pow(n, 0.75),
-    bigdiesel: (n) => (n % 2 ? 1 : 0.8) / Math.pow(n, 0.65),
-    petrol: (n) => (n === 2 ? 0.9 : 1) / Math.pow(n, 1.15),
-    v8: (n) => (n % 2 ? 1 : 0.45) / Math.pow(n, 0.95),
-    tractor: (n) => 1 / Math.pow(n, 0.5),
+  // firing angles over one engine cycle (720 degrees of crank) and the bank each pulse leaves from.
+  // sub: the cycle harmonic the rumble oscillator sits on.
+  const LAYOUTS = {
+    v2: { sub: 1, fire: [[0, 0], [270, 1]] },
+    i4: { sub: 2, fire: [[0, 0], [180, 0], [360, 0], [540, 0]] },
+    i5: { sub: 5, fire: [[0, 0], [144, 0], [288, 0], [432, 0], [576, 0]] },
+    i6: { sub: 3, fire: [[0, 0], [120, 0], [240, 0], [360, 0], [480, 0], [600, 0]] },
+    // cross-plane V8, firing order 1-8-4-3-6-5-7-2: each bank fires unevenly, which is the burble
+    v8: { sub: 4, fire: [[0, 0], [90, 1], [180, 1], [270, 0], [360, 1], [450, 0], [540, 0], [630, 1]] },
   };
+  const WN = 2048,
+    WCOS = new Float32Array(WN),
+    WSIN = new Float32Array(WN);
+  for (let i = 0; i < WN; i++) {
+    WCOS[i] = Math.cos((2 * Math.PI * i) / WN);
+    WSIN[i] = Math.sin((2 * Math.PI * i) / WN);
+  }
+  // one engine cycle as a waveform: an exhaust pulse with its rarefaction behind it at every firing,
+  // each cylinder a little different (seeded per truck so it always sounds the same)
+  function engineWave(ctx, id, P) {
+    const K = 360,
+      L = LAYOUTS[P.layout] || LAYOUTS.i6;
+    let s = 7;
+    for (let i = 0; i < id.length; i++) s = (s * 31 + id.charCodeAt(i)) >>> 0;
+    const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+    const w = new Float32Array(WN);
+    for (const [ang, bank] of L.fire) {
+      const a = (bank ? P.vee : 1) * (1 + rnd() * P.spread);
+      const th = ang + rnd() * P.jit;
+      for (let i = 0; i < WN; i++) {
+        let d = (i / WN) * 720 - th;
+        if (d < 0) d += 720;
+        else if (d >= 720) d -= 720;
+        const u = d / P.pw;
+        // blowdown: a steep pressure rise as the valve cracks open, then a decay and a rarefaction
+        if (u < 0.1) w[i] += a * (u / 0.1);
+        else if (u < 1) w[i] += a * Math.exp(-(u - 0.1) * 3);
+        else if (u < 2.4) w[i] -= a * 0.3 * Math.sin((Math.PI * (u - 1)) / 1.4);
+      }
+    }
+    const re = new Float32Array(K),
+      im = new Float32Array(K);
+    for (let k = 1; k < K; k++) {
+      let c = 0,
+        sn = 0;
+      for (let i = 0, j = 0; i < WN; i++, j = (j + k) & (WN - 1)) {
+        c += w[i] * WCOS[j];
+        sn += w[i] * WSIN[j];
+      }
+      re[k] = (c * 2) / WN;
+      im[k] = (sn * 2) / WN;
+    }
+    return ctx.createPeriodicWave(re, im);
+  }
+  // how much of each exhaust resonance sounds at idle, and how much more opens with throttle
+  const RES_W = [[0.7, 0.3], [0.8, 0.2], [0.45, 0.55]];
+  // tread lugs per metre of tyre and how loud the tread sings on firm ground
+  const TREAD_HUM = { mt: [11, 1], at: [16, 0.45], ag: [6, 1.3], ball: [9, 0.7] };
 
   class Audio {
     constructor() {
@@ -680,33 +747,75 @@
           return g;
         };
         const srcs = [];
-        // --- engine: buzzy firing pulse train -> soft clipper -> lowpass
-        const harm = 24,
-          re = new Float32Array(harm),
-          im = new Float32Array(harm);
-        for (let n = 1; n < harm; n++) im[n] = (n % 2 ? 1 : 0.6) / Math.pow(n, 0.75);
+        // engine and outside sounds pass through the cab: muffled from the driver's seat
+        this.cabLP = filt('lowpass', 18000, 0.5);
+        this.ext = gain(1);
+        this.ext.connect(this.cabLP);
+        this.cabLP.connect(master);
+        // --- engine: the cycle waveform -> drive -> soft clipper -> lowpass, plus the exhaust resonances
         this.pulse = ctx.createOscillator();
-        this.pulse.setPeriodicWave(ctx.createPeriodicWave(re, im));
+        this.drive = gain(0.35);
         const shaper = ctx.createWaveShaper();
-        const curve = new Float32Array(1024);
-        for (let i = 0; i < 1024; i++) {
-          const x = (i / 1023) * 2 - 1;
-          curve[i] = Math.tanh(x * 2.2);
+        const curve = new Float32Array(2048);
+        for (let i = 0; i < 2048; i++) {
+          const y = ((i / 2047) * 2 - 1) * 3;
+          // a touch asymmetric, for some even-harmonic warmth
+          curve[i] = y > 0 ? Math.tanh(y) : Math.tanh(y * 0.8) * 0.94;
         }
         shaper.curve = curve;
-        this.engLP = filt('lowpass', 500, 1.2);
+        shaper.oversample = '2x';
+        this.engLP = filt('lowpass', 500, 0.9);
         this.engG = gain(0);
-        this.pulse.connect(shaper);
+        this.pulse.connect(this.drive);
+        this.drive.connect(shaper);
         shaper.connect(this.engLP);
         this.engLP.connect(this.engG);
-        this.engG.connect(master);
-        // uneven firing: an LFO at crank speed that pulses the engine volume
-        this.lope = ctx.createOscillator();
-        this.lope.type = 'sine';
-        this.lopeG = gain(0);
-        this.lope.connect(this.lopeG);
-        this.lopeG.connect(this.engG.gain);
-        // gearbox and transfer-case whine
+        this.res = [];
+        for (let i = 0; i < 3; i++) {
+          const b = filt('bandpass', 200, 2),
+            g = gain(0);
+          shaper.connect(b);
+          b.connect(g);
+          g.connect(this.engG);
+          this.res.push({ b, g });
+        }
+        this.engG.connect(this.ext);
+        // the firing pulses also chop noise: amplitude modulation in step with the engine
+        const am = (base, depth) => {
+          const g = gain(base),
+            d = gain(depth);
+          this.pulse.connect(d);
+          d.connect(g.gain);
+          return g;
+        };
+        // combustion unsteadiness: a slow random wobble on the engine level
+        const rl = ctx.sampleRate * 4,
+          rbuf = ctx.createBuffer(1, rl, ctx.sampleRate),
+          rd = rbuf.getChannelData(0);
+        let a0 = 0,
+          a1 = Math.random() * 2 - 1;
+        const step = Math.floor(ctx.sampleRate / 9);
+        for (let i = 0; i < rl; i++) {
+          if (i % step === 0) {
+            a0 = a1;
+            a1 = i + step >= rl ? rd[0] : Math.random() * 2 - 1;
+          }
+          const f = (i % step) / step;
+          rd[i] = a0 + (a1 - a0) * (0.5 - 0.5 * Math.cos(Math.PI * f));
+        }
+        this.rough = ctx.createBufferSource();
+        this.rough.buffer = rbuf;
+        this.rough.loop = true;
+        this.roughG = gain(0);
+        this.rough.connect(this.roughG);
+        this.roughG.connect(this.engG.gain);
+        // diesel governor hunting at idle: the revs drift up and down a little
+        this.hunt = ctx.createOscillator();
+        this.hunt.frequency.value = 0.55;
+        this.huntG = gain(0);
+        this.hunt.connect(this.huntG);
+        this.huntG.connect(this.pulse.detune);
+        // gearbox and transfer-case whine (or the CVT belt)
         this.whine = ctx.createOscillator();
         this.whine.type = 'triangle';
         this.whineG = gain(0);
@@ -714,58 +823,91 @@
         this.whine.connect(wbp);
         wbp.connect(this.whineG);
         this.whineG.connect(master);
-        // crank rumble an octave down
+        // crank rumble on a low harmonic of the cycle
         this.sub = ctx.createOscillator();
-        this.sub.type = 'triangle';
         this.subG = gain(0);
         this.sub.connect(this.subG);
-        this.subG.connect(master);
-        // injector clatter: band-passed noise chopped at the firing frequency
+        this.subG.connect(this.ext);
+        this.huntG.connect(this.sub.detune);
+        // injector clatter: band-passed noise knocked by each firing
         const cn = noise();
         const cbp = filt('bandpass', 2900, 1.3);
-        this.clatAM = gain(0.5);
-        this.clatLFO = ctx.createOscillator();
-        this.clatLFO.type = 'square';
-        const lfoDepth = gain(0.5);
-        this.clatLFO.connect(lfoDepth);
-        lfoDepth.connect(this.clatAM.gain);
+        this.clatAM = am(0.15, 0.85);
         this.clatG = gain(0);
         cn.connect(cbp);
         cbp.connect(this.clatAM);
         this.clatAM.connect(this.clatG);
         this.clatG.connect(master);
-        // exhaust roar
+        // exhaust roar: low noise puffed out by each pulse
         const en = noise();
         this.roarBP = filt('bandpass', 160, 0.9);
+        this.roarAM = am(0.55, 0.45);
         this.roarG = gain(0);
         en.connect(this.roarBP);
-        this.roarBP.connect(this.roarG);
-        this.roarG.connect(master);
-        // turbo whistle
+        this.roarBP.connect(this.roarAM);
+        this.roarAM.connect(this.roarG);
+        this.roarG.connect(this.ext);
+        // intake growl on the petrol engines
+        const inn = noise();
+        this.intakeBP = filt('bandpass', 900, 1.6);
+        this.intakeAM = am(0.3, 0.7);
+        this.intakeG = gain(0);
+        inn.connect(this.intakeBP);
+        this.intakeBP.connect(this.intakeAM);
+        this.intakeAM.connect(this.intakeG);
+        this.intakeG.connect(master);
+        // air-cooling fan
+        this.fan = ctx.createOscillator();
+        this.fan.type = 'triangle';
+        this.fanG = gain(0);
+        const fbp = filt('lowpass', 1400, 0.7);
+        this.fan.connect(fbp);
+        fbp.connect(this.fanG);
+        this.fanG.connect(master);
+        // turbo whistle and the rush of air through it
         this.turbo = ctx.createOscillator();
         this.turbo.type = 'sine';
         this.turboG = gain(0);
         this.turbo.connect(this.turboG);
         this.turboG.connect(master);
+        const tn = noise();
+        this.whooshBP = filt('bandpass', 3800, 0.9);
+        this.whooshG = gain(0);
+        tn.connect(this.whooshBP);
+        this.whooshBP.connect(this.whooshG);
+        this.whooshG.connect(master);
         // --- tyres and ground
         const gn = noise();
         const ghp = filt('highpass', 1700, 0.6);
         this.crunchG = gain(0);
         gn.connect(ghp);
         ghp.connect(this.crunchG);
-        this.crunchG.connect(master);
+        this.crunchG.connect(this.ext);
+        const sn = noise();
+        this.sandBP = filt('bandpass', 1500, 0.6);
+        this.sandG = gain(0);
+        sn.connect(this.sandBP);
+        this.sandBP.connect(this.sandG);
+        this.sandG.connect(this.ext);
+        this.hum = ctx.createOscillator();
+        this.hum.type = 'triangle';
+        const hlp0 = filt('lowpass', 520, 0.8);
+        this.humG = gain(0);
+        this.hum.connect(hlp0);
+        hlp0.connect(this.humG);
+        this.humG.connect(this.ext);
         const mn = noise();
         this.mudBP = filt('bandpass', 380, 2.2);
         this.mudG = gain(0);
         mn.connect(this.mudBP);
         this.mudBP.connect(this.mudG);
-        this.mudG.connect(master);
+        this.mudG.connect(this.ext);
         const wn = noise();
         this.waterBP = filt('bandpass', 700, 0.8);
         this.waterG = gain(0);
         wn.connect(this.waterBP);
         this.waterBP.connect(this.waterG);
-        this.waterG.connect(master);
+        this.waterG.connect(this.ext);
         // --- winch whine, rain hiss, reverse beeper
         this.wh = ctx.createOscillator();
         this.wh.type = 'triangle';
@@ -793,8 +935,8 @@
         this.hornCar.connect(hlp);
         const hlp2 = filt('lowpass', 1800, 0.6);
         this.hornAir.connect(hlp2);
-        hlp.connect(master);
-        hlp2.connect(master);
+        hlp.connect(this.ext);
+        hlp2.connect(this.ext);
         const hornOsc = [];
         for (const f of [415, 510]) {
           const o = ctx.createOscillator();
@@ -811,7 +953,7 @@
           hornOsc.push(o);
         }
         this.hornOsc = hornOsc;
-        for (const o of [this.pulse, this.sub, this.clatLFO, cn, en, this.turbo, gn, mn, wn, this.wh, rn, this.beep, this.lope, this.whine, ...hornOsc]) o.start();
+        for (const o of [this.pulse, this.sub, this.rough, this.hunt, cn, en, inn, this.fan, this.turbo, tn, gn, sn, this.hum, mn, wn, this.wh, rn, this.beep, this.whine, ...hornOsc]) o.start();
       } catch (e) {
         this.ctx = null;
       }
@@ -864,17 +1006,21 @@
       if (!this.ctx || this.profId === id) return;
       this.profId = id;
       const P = (this.prof = DR.ENGINE_SOUND[id] || DR.ENGINE_SOUND.hare);
-      const harm = 28,
-        re = new Float32Array(harm),
-        im = new Float32Array(harm);
-      const f = WAVES[P.wave] || WAVES.diesel;
-      for (let n = 1; n < harm; n++) im[n] = f(n);
-      this.pulse.setPeriodicWave(this.ctx.createPeriodicWave(re, im));
+      this.waves = this.waves || {};
+      if (!this.waves[id]) this.waves[id] = engineWave(this.ctx, id, P);
+      this.pulse.setPeriodicWave(this.waves[id]);
+      for (let i = 0; i < 3; i++) this.res[i].b.Q.value = P.res[i][1];
       // horn tones: the first two oscillators are the car horn, the last three the air horn
       const hz = P.horn;
       const o = this.hornOsc;
       if (P.air) for (let i = 0; i < 3; i++) o[2 + i].frequency.value = hz[i % hz.length];
       else for (let i = 0; i < 2; i++) o[i].frequency.value = hz[i % hz.length];
+    }
+    // turbo dump: a blow-off hiss, or the "tu-tu-tu" of compressor surge on trucks without a valve
+    dump(flutter, k) {
+      if (flutter) for (let i = 0; i < 5; i++) this.burst('bandpass', 1150 - i * 90, 2.2, 0.05 * k * (1 - i * 0.17), 0.04, i * 0.055);
+      else this.burst('highpass', 2600, 0.8, 0.05 * k, 0.45);
+      this.boost *= 0.4;
     }
     setMuted(m) {
       this.muted = m;
@@ -922,32 +1068,56 @@
       const t = this.ctx.currentTime;
       const sp = v.spec;
       this.setProfile(sp.id);
-      const P = this.prof;
+      const P = this.prof,
+        L = LAYOUTS[P.layout] || LAYOUTS.i6;
       const heavy = DR.clamp((sp.mass - 1500) / 9000, 0, 1);
-      const cyl = P.cyl,
-        idle = P.idle,
-        redline = P.red;
       const on = v.rpm > 0.01 && t > (this.startT || 0);
       const r01 = DR.clamp((v.rpm - 0.16) / 0.99, 0, 1.1);
-      const rpm = idle + r01 * (redline - idle);
-      const fire = ((rpm / 60) * cyl) / 2;
+      const rpm = P.idle + r01 * (P.red - P.idle);
       const load = v.thr;
-      this.pulse.frequency.setTargetAtTime(fire, t, 0.03);
-      this.sub.frequency.setTargetAtTime(fire / 2, t, 0.03);
-      this.clatLFO.frequency.setTargetAtTime(fire, t, 0.03);
-      const petrol = P.wave === 'petrol' || P.wave === 'v8';
-      this.engLP.frequency.setTargetAtTime((petrol ? 380 : 220) + r01 * (petrol ? 1600 : 700) + load * 1300 * (1 - heavy * 0.3), t, 0.05);
-      const eg = on ? (0.07 + load * 0.09 + r01 * 0.03) * P.gain : 0;
-      this.engG.gain.setTargetAtTime(eg, t, 0.06);
-      // uneven firing at crank speed: the V8 burble, the tractor chug
-      this.lope.frequency.setTargetAtTime(rpm / 60, t, 0.05);
-      this.lopeG.gain.setTargetAtTime(eg * P.lope * (1 - r01 * 0.5), t, 0.06);
-      this.subG.gain.setTargetAtTime(on ? (0.05 + load * 0.05 + heavy * 0.04) * P.gain : 0, t, 0.06);
-      this.clatG.gain.setTargetAtTime(on ? (0.022 + load * 0.03) * 0.75 * P.clat : 0, t, 0.05);
-      // gearbox whine rises with road speed, louder in low range and on the big trucks
+      // the oscillator runs once per engine cycle: two turns of the crank
+      const fc = rpm / 120;
+      this.pulse.frequency.setTargetAtTime(fc, t, 0.03);
+      this.sub.frequency.setTargetAtTime(fc * L.sub, t, 0.03);
+      // from the driver's seat the exhaust and the ground are muffled by the cab
+      const inside = !!this.interior;
+      this.cabLP.frequency.setTargetAtTime(inside ? 1100 : 18000, t, 0.1);
+      this.ext.gain.setTargetAtTime(inside ? 0.85 : this.extGain || 1, t, 0.1);
+      // engine brake on the big diesels: a hard staccato bark when the throttle is off at speed
+      const jake = P.jake && on && load < 0.05 && r01 > 0.35 && Math.abs(v.speedF) > 3;
+      // brightness: the lowpass opens and the upper resonances wake with throttle and revs
+      const bright = jake ? 0.85 : DR.clamp(0.25 * r01 + load * (0.45 + 0.3 * r01), 0, 1);
+      const drv = jake ? 2.6 : P.drive[0] + (P.drive[1] - P.drive[0]) * load;
+      this.drive.gain.setTargetAtTime(drv / 3, t, 0.05);
+      this.engLP.frequency.setTargetAtTime(P.lp[0] * Math.pow(P.lp[1] / P.lp[0], bright), t, 0.05);
+      // hot gas: the pipe resonances climb a little with load
+      for (let i = 0; i < 3; i++) {
+        const r = P.res[i];
+        this.res[i].b.frequency.setTargetAtTime(r[0] * (1 + 0.12 * load + 0.08 * r01), t, 0.1);
+        this.res[i].g.gain.setTargetAtTime(r[2] * RES_W[i][0] + r[2] * RES_W[i][1] * bright, t, 0.06);
+      }
+      let eg = on ? (0.075 + load * 0.075 + r01 * 0.035) * P.gain : 0;
+      if (jake) eg = (0.11 + r01 * 0.04) * P.gain;
+      // the rev limiter cuts the sparks: a stutter when a petrol engine is held flat out
+      const lim = P.pops && on && load > 0.85 && r01 > 0.93;
+      this.limT = lim ? (this.limT || 0) + dt : 0;
+      if (lim && this.limT % 0.11 > 0.075) eg *= 0.2;
+      this.engG.gain.setTargetAtTime(eg, t, lim ? 0.008 : 0.06);
+      this.roughG.gain.setTargetAtTime(eg * P.rough * (1 - 0.6 * Math.min(1, r01)), t, 0.1);
+      this.huntG.gain.setTargetAtTime(on ? P.hunt * 16 * DR.clamp(1 - r01 * 4, 0, 1) * (1 - load) : 0, t, 0.3);
+      this.subG.gain.setTargetAtTime(on ? (0.02 + load * 0.035 + heavy * 0.02) * P.sub * P.gain * (inside ? 1.5 : 1) : 0, t, 0.06);
+      this.clatG.gain.setTargetAtTime(on ? (0.03 + load * 0.026) * 0.75 * P.clat * (1 - 0.35 * Math.min(1, r01)) : 0, t, 0.05);
+      this.roarBP.frequency.setTargetAtTime(P.res[0][0] * (1.3 + r01 * 2), t, 0.06);
+      this.roarG.gain.setTargetAtTime(on ? (load * (0.07 + r01 * 0.1) + (jake ? 0.06 : 0)) * P.roar : 0, t, 0.08);
+      this.intakeBP.frequency.setTargetAtTime((P.intake[0] || 900) * (0.8 + r01 * 0.7), t, 0.06);
+      this.intakeG.gain.setTargetAtTime(on ? load * (0.012 + r01 * 0.04) * P.intake[1] : 0, t, 0.06);
+      this.fan.frequency.setTargetAtTime((rpm / 60) * 14, t, 0.1);
+      this.fanG.gain.setTargetAtTime(on ? P.fan * (0.005 + r01 * 0.012) : 0, t, 0.1);
+      // gearbox whine rises with road speed, louder in low range; a CVT belt whines with the revs
       const ws = Math.abs(v.speedF);
-      this.whine.frequency.setTargetAtTime(120 + ws * (v.gear === 'L' ? 95 : 42), t, 0.05);
-      this.whineG.gain.setTargetAtTime(on ? Math.min(0.03, ws * 0.0025) * P.whine * (v.gear === 'L' ? 1.8 : 1) * (0.4 + load) : 0, t, 0.08);
+      this.whine.frequency.setTargetAtTime(P.cvt ? 300 + r01 * 900 + ws * 20 : 120 + ws * (v.gear === 'L' ? 95 : 42), t, 0.05);
+      const wg = !on ? 0 : P.cvt ? 0.004 + r01 * 0.012 * (0.3 + load) : Math.min(0.03, ws * 0.0025) * (v.gear === 'L' ? 1.8 : 1) * (0.4 + load);
+      this.whineG.gain.setTargetAtTime(wg * P.whine, t, 0.08);
       // overrun crackle from the petrol engines when the throttle snaps shut
       if (P.pops && on && load < 0.05 && r01 > 0.35) {
         this.popT = (this.popT || 0) + dt;
@@ -956,27 +1126,24 @@
           this.tone('square', 90 + Math.random() * 60, 40, 0.03 * P.pops, 0.05);
         }
       } else if (load > 0.2) this.popT = 0;
-      // engine brake on the big diesels: a hard staccato bark when the throttle is off at speed
-      const jake = P.air && on && load < 0.05 && r01 > 0.4 && Math.abs(v.speedF) > 3;
-      if (jake) {
-        this.engG.gain.setTargetAtTime(0.16 + r01 * 0.05, t, 0.08);
-        this.engLP.frequency.setTargetAtTime(1500, t, 0.08);
-      }
-      this.roarBP.frequency.setTargetAtTime(110 + r01 * 220, t, 0.06);
-      this.roarG.gain.setTargetAtTime(on ? load * (0.08 + r01 * 0.1) * P.roar : 0, t, 0.08);
-      // turbo spools up with load and revs, and blows off when the throttle snaps shut
-      const boostT = on ? load * DR.clamp(r01 * 1.3, 0, 1) : 0;
+      // turbo spools up with load and revs; on a lift or a shift it blows off, or surges without a valve
+      const boostT = on && P.turbo ? load * DR.clamp(r01 * 1.3, 0, 1) : 0;
       this.boost += (boostT - this.boost) * Math.min(1, dt * (boostT > this.boost ? 1.4 : 3));
-      this.turbo.frequency.setTargetAtTime(1800 + this.boost * 5200, t, 0.05);
+      this.turbo.frequency.setTargetAtTime(1600 + this.boost * (P.tw || 5000), t, 0.05);
       this.turboG.gain.setTargetAtTime(this.boost * 0.012 * P.turbo, t, 0.05);
-      if (P.turbo && this.thrPrev > 0.6 && load < 0.15 && this.boost > 0.45) this.burst('highpass', 2600, 0.8, 0.05 * this.boost, 0.45);
+      this.whooshBP.frequency.setTargetAtTime(2400 + this.boost * 2600, t, 0.05);
+      this.whooshG.gain.setTargetAtTime(this.boost * this.boost * 0.02 * P.turbo, t, 0.05);
+      const shifted = v.shifts !== this.lastShift;
+      if (P.turbo && this.boost > 0.45 && ((this.thrPrev > 0.6 && load < 0.15) || shifted)) this.dump(P.flutter, this.boost * P.turbo);
       this.thrPrev = load;
       // gear changes: a clunk through the drivetrain, plus a puff of air on the big trucks
-      if (v.shifts !== this.lastShift) {
+      if (shifted) {
         this.lastShift = v.shifts;
-        this.tone('sine', 95, 45, 0.12, 0.14);
-        this.burst('bandpass', 900, 1.5, 0.03, 0.08);
-        if (heavy > 0.3) this.burst('highpass', 3200, 0.7, 0.025, 0.22, 0.05);
+        if (!P.cvt) {
+          this.tone('sine', 95, 45, 0.12, 0.14);
+          this.burst('bandpass', 900, 1.5, 0.03, 0.08);
+          if (heavy > 0.3) this.burst('highpass', 3200, 0.7, 0.025, 0.22, 0.05);
+        }
       }
       // air brakes sigh when released after a firm stop
       if (v.brk > 0.3) this.brkHeld += dt;
@@ -1015,31 +1182,54 @@
         const f = leaf ? 520 + Math.random() * 260 : 260 + Math.random() * 180;
         this.tone('triangle', f, f * (leaf ? 0.9 : 0.8), leaf ? 0.022 : 0.018, leaf ? 0.25 : 0.35);
       }
-      // ground: gravel crunch, mud squelch and sucking pops
+      // ground: gravel crunch, sand hiss, mud squelch and sucking pops, rubber scrubbing on rock,
+      // and the hum of the tread on firm ground (loud on mud tyres)
       let grav = 0,
         mud = 0,
-        slipMud = 0;
+        slipMud = 0,
+        sand = 0,
+        firm = 0,
+        scrub = 0;
       const M = DR.MAT;
       for (const w of v.wheels) {
         if (!w.grounded) continue;
         const s = Math.abs(w.vLong) + Math.abs(w.vLat) * 0.5;
-        if (w.mat === M.GRAVEL || w.mat === M.ROCK) grav += s;
-        else if (w.mat === M.DIRT) grav += s * 0.5;
-        else if (w.mat === M.MUD || w.mat === M.DEEP) {
+        const m = w.mat;
+        if (m === M.GRAVEL) {
+          grav += s;
+          firm += s;
+        } else if (m === M.ROCK || m === M.REDROCK) {
+          grav += s * 0.4;
+          firm += s;
+          scrub = Math.max(scrub, Math.abs(w.slip || 0));
+        } else if (m === M.DIRT) {
+          grav += s * 0.5;
+          firm += s * 0.7;
+        } else if (m === M.MUD || m === M.DEEP) {
           mud += s;
-          slipMud = Math.max(slipMud, Math.abs(w.slip));
-        } else if (w.mat === M.SNOW) grav += s * 0.35;
+          slipMud = Math.max(slipMud, Math.abs(w.slip || 0));
+        } else if (m === M.SAND) sand += s + Math.abs(w.slip || 0) * 0.6;
+        else if (m === M.SNOW) grav += s * 0.35;
+        else firm += s * 0.4;
       }
       const nw = v.wheels.length;
       grav /= nw;
       mud /= nw;
+      sand /= nw;
+      firm /= nw;
       this.crunchG.gain.setTargetAtTime(Math.min(0.07, grav * 0.006) * (0.6 + Math.random() * 0.8), t, 0.02);
+      this.sandBP.frequency.setTargetAtTime(1300 + Math.random() * 500, t, 0.03);
+      this.sandG.gain.setTargetAtTime(Math.min(0.06, sand * 0.006) * (0.7 + Math.random() * 0.6), t, 0.03);
       this.mudBP.frequency.setTargetAtTime(260 + Math.random() * 260 + Math.min(slipMud, 6) * 30, t, 0.03);
       this.mudG.gain.setTargetAtTime(Math.min(0.12, mud * 0.012 + Math.min(slipMud, 6) * 0.01) * (0.5 + Math.random()), t, 0.03);
       if ((mud > 0.2 || slipMud > 1.5) && Math.random() < dt * (1.5 + slipMud * 1.2)) {
         this.tone('sine', 140 + Math.random() * 80, 55, 0.05 + Math.min(slipMud, 5) * 0.012, 0.09);
         this.burst('bandpass', 500 + Math.random() * 400, 2, 0.03, 0.07);
       }
+      if (scrub > 1.2 && Math.random() < dt * Math.min(10, scrub * 2.5)) this.burst('bandpass', 900 + Math.random() * 700, 7, 0.025 + Math.min(scrub, 6) * 0.004, 0.06 + Math.random() * 0.06);
+      const tread = TREAD_HUM[sp.tyreType || 'at'] || TREAD_HUM.at;
+      this.hum.frequency.setTargetAtTime(Math.max(8, ws * tread[0]), t, 0.05);
+      this.humG.gain.setTargetAtTime(Math.min(0.03, firm * 0.0022 * tread[1]) * DR.smooth(2, 6, ws), t, 0.08);
       this.waterBP.frequency.setTargetAtTime(v.submerged > 0.05 ? 900 : 500, t, 0.1);
       this.waterG.gain.setTargetAtTime(Math.min(0.45, splash * 0.3), t, 0.05);
       // winch, rain, reverse beeper
