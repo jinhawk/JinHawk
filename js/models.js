@@ -522,8 +522,8 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
   }
 
   // ---------------------------------------------------------------- wheels
-  function tireGeo(r, w, style) {
-    const key = 't' + [r, w, style].join(',');
+  function tireGeo(r, w, style, beadK) {
+    const key = 't' + [r, w, style, beadK || 0].join(',');
     if (geoCache.has(key)) return geoCache.get(key);
     const hw = w / 2;
     const ag = style === 'ag';
@@ -531,7 +531,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     const ball = style === 'ball';
     const lugD = r * (ball ? 0.04 : ag ? 0.13 : style === 2 ? 0.1 : style === 1 ? 0.085 : 0.06);
     const rr = r - lugD * 0.7;
-    const bead = r * (ball ? 0.46 : ag ? 0.58 : 0.6);
+    const bead = r * (beadK || (ball ? 0.46 : ag ? 0.58 : 0.6));
     const P = (a, b) => new THREE.Vector2(a, b);
     const prof = [
       P(bead, -hw * 0.8), P(bead + (rr - bead) * 0.25, -hw * 0.98), P(bead + (rr - bead) * 0.7, -hw * 1.02), P(rr - r * 0.03, -hw * 0.96),
@@ -1316,6 +1316,43 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     return M;
   }
 
+  // bolt-on equipment from the workshop: skid plates under the front, a light bar on the roof
+  function addEquipment(spec, body, mats, U) {
+    if (spec.skid) {
+      const steel = DR.mudify(new THREE.MeshStandardMaterial({ color: 0x8a8c88, roughness: 0.42, metalness: 0.85 }), U, 1.5, 1.4);
+      let minY = 1e9;
+      for (const c of spec.chassis) if (c[2] > 0 && Math.abs(c[0]) < 0.5) minY = Math.min(minY, c[1]);
+      if (minY > 1e8) minY = -0.15;
+      const za = spec.axles[0].z;
+      const len = Math.max(0.9, (spec.size[2] / 2 - za) + 0.4);
+      const g = new THREE.BoxGeometry(Math.min(1.1, spec.track * 0.62), 0.025, len);
+      const m = new THREE.Mesh(g, steel);
+      m.position.set(0, minY + 0.035, za + len * 0.28);
+      m.castShadow = true;
+      body.add(m);
+      // a second plate under the middle of the frame
+      const m2 = new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.0, spec.track * 0.55), 0.022, spec.size[2] * 0.3), steel);
+      m2.position.set(0, minY + 0.05, 0);
+      m2.castShadow = true;
+      body.add(m2);
+    }
+    if (spec.lightbar) {
+      const at = spec.barAt || [0, spec.seat[1] + 0.62, spec.seat[2] + 0.55];
+      const w = Math.min(1.3, spec.size[0] * 0.66);
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(w, 0.09, 0.11), mats.trim);
+      housing.position.set(at[0], at[1], at[2]);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.055, 0.02), mats.lens);
+      lens.position.set(at[0], at[1], at[2] + 0.06);
+      for (const sd of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.04), mats.trim);
+        leg.position.set(at[0] + sd * w * 0.42, at[1] - 0.09, at[2] - 0.02);
+        body.add(leg);
+      }
+      housing.castShadow = true;
+      body.add(housing, lens);
+    }
+  }
+
   // where the tyres sit (vehicle frame, at rest): the body mud collects around them
   function wheelUniforms(spec, U) {
     const wh = [];
@@ -1439,6 +1476,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const hm = hareMaterials(look, U, WU);
     const bm = makeMats(look, U);
+    if (look.rimCol !== undefined && look.rimCol !== null) hm.byName.material.color.set(look.rimCol);
     const mk = (part) =>
       (A.parts[part] || []).map((p) => {
         const mesh = new THREE.Mesh(p.geo, hm.byName[p.mat] || hm.byName.default);
@@ -1471,6 +1509,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       B.rbox('trim', 0.17, 0.15, 0.24, -0.82, 1.56, 0.38, 0.05);
     }
     B.build(body, bm);
+    addEquipment(spec, body, Object.assign({}, bm, { lens: hm.lens }), U);
     // live axles, hubs and the links between chassis and axles
     const axleG = [0, 1].map((a) => {
       const g = new THREE.Group();
@@ -1506,7 +1545,17 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       const side = new THREE.Group();
       if (i % 2) side.rotation.y = Math.PI;
       side.scale.set(wscale * (spec.wheelW / J.wheels[0].w), wscale, wscale);
-      for (const m of mk('wheel')) side.add(m);
+      // a different tyre type from the workshop replaces the model's own tyre on its rim
+      const swap = spec.tyreStyle !== undefined;
+      for (const m of mk('wheel')) {
+        if (swap && (m.material === hm.byName.Tire || m.material === hm.byName.Tire_flat)) continue;
+        side.add(m);
+      }
+      if (swap) {
+        const tm = new THREE.Mesh(tireGeo(J.wheels[0].r, J.wheels[0].w, spec.tyreStyle, 0.53), hm.byName.Tire_flat);
+        tm.castShadow = true;
+        side.add(tm);
+      }
       pivot.add(side);
       const hub = new THREE.Group();
       hub.add(pivot);
@@ -1663,6 +1712,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     const driverG = new THREE.Group();
     DB.build(driverG, mats);
     cabRoot.add(driverG);
+    addEquipment(spec, cabRoot, mats, U);
     // door decals
     if (ctx.decal) {
       const d = ctx.decal;
@@ -1684,7 +1734,8 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       body.add(new THREE.Mesh(g, pm));
     }
     // tyres: geometry per wheel size, rims mirrored for the left side
-    const tireStyle = look.tire || (spec.tyreLevel || 0);
+    const tireStyle = spec.tyreStyle !== undefined ? spec.tyreStyle : look.tire || 0;
+    if (look.rimCol !== undefined && look.rimCol !== null) mats.rim.color.set(look.rimCol);
     const tireMat = mats.tire.clone();
     const rimMat = mats.rim.clone();
     DR.mudify(tireMat, WU, 1.8, 0.6);

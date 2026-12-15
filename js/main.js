@@ -627,7 +627,38 @@
       if (key === 'paint') ch.livery = 0;
       this.applyUp(v, ch);
       this.audio.chime();
-      this.hud.toast(`${v.base.name}: ${key === 'stripes' ? (val ? 'stripes on' : 'stripes off') : key === 'roof' ? 'roof ' + DR.ROOFS[val].name.toLowerCase() : DR.PAINTS[val].name.toLowerCase() + ' paint'}`, 'good');
+      const what = key === 'stripes' ? (val ? 'stripes on' : 'stripes off') : key === 'roof' ? 'roof ' + DR.ROOFS[val].name.toLowerCase() : key === 'rims' ? DR.RIMS[val].name.toLowerCase() + ' rims' : DR.PAINTS[val].name.toLowerCase() + ' paint';
+      this.hud.toast(`${v.base.name}: ${what}`, 'good');
+    }
+    // tyres: any type, swapped on the rims (a small fee to go back to all-terrains)
+    fitTyres(v, i) {
+      const U = DR.UPGRADES.tires,
+        P = this.P;
+      const cur = v.up.tires || 0;
+      if (!this.inShop(v) || i === cur || P.rank < U.rank[i]) return;
+      const cost = i ? U.price[i] : 150;
+      if (P.s.money < cost) return;
+      P.spend(cost);
+      this.applyUp(v, { tires: i });
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${U.levels[i].toLowerCase()} tyres fitted`, 'good');
+    }
+    // bolt-on equipment: fit, or take off for free
+    fitEquip(v, key) {
+      const E = DR.EQUIP[key],
+        P = this.P;
+      if (!this.inShop(v)) return;
+      if (v.up[key]) {
+        this.applyUp(v, { [key]: 0 });
+        if (key === 'ctis') v.airDown = false;
+        this.hud.toast(`${v.base.name}: ${E.name.toLowerCase()} removed`, 'info');
+        return;
+      }
+      if (P.rank < E.rank || P.s.money < E.price) return;
+      P.spend(E.price);
+      this.applyUp(v, { [key]: 1 });
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${E.name.toLowerCase()} fitted by Khan Bahadar Autos`, 'good');
     }
     applyUp(v, ch) {
       const up = Object.assign({}, v.up, ch);
@@ -695,6 +726,7 @@
       tap('tDiff', () => this.toggle('diff'));
       tap('tGear', () => this.toggle('gear'));
       tap('tWinch', () => this.toggle('winch'));
+      tap('tAir', () => this.toggle('air'));
       tap('tLight', () => this.toggle('lights'));
       tap('tCam', () => this.toggle('cam'));
       tap('tSwitch', () => this.switchVehicle());
@@ -853,7 +885,7 @@
       if (!this.playing) return;
       if (code === 'KeyM' || code === 'Escape') return this.paused ? this.closeMenu() : this.openMenu();
       if (this.paused) return;
-      const map = { KeyF: 'awd', KeyX: 'diff', KeyG: 'gear', KeyQ: 'winch', KeyL: 'lights', KeyC: 'cam' };
+      const map = { KeyF: 'awd', KeyX: 'diff', KeyG: 'gear', KeyQ: 'winch', KeyL: 'lights', KeyC: 'cam', KeyP: 'air' };
       if (map[code]) this.toggle(map[code]);
       else if (code === 'KeyV') this.switchVehicle();
       else if (code === 'KeyR') {
@@ -916,6 +948,13 @@
         }
       } else if (what === 'lights') {
         v.lights = !v.lights;
+      } else if (what === 'air') {
+        if (!v.spec.ctis) {
+          this.hud.toast('Fit the air-down kit at Khan Bahadar Autos', 'warn');
+          return;
+        }
+        v.airDown = !v.airDown;
+        this.hud.toast(v.airDown ? 'Tyres aired down: more grip in mud and sand, keep it slow' : 'Tyres pumped back up', 'info', 2200);
       } else if (what === 'cam') {
         const V = this.cam.nextView();
         this.hud.toast(V.name, 'info', 1200);
@@ -1501,7 +1540,10 @@
         if (near) f.model.update(f, run ? dt : 0, this.t, f === v ? o : null);
         this.placeBlob(f);
       }
-      this.spot.intensity = v.lights ? 160 : 0;
+      // a light bar throws the beam much further and wider
+      this.spot.intensity = v.lights ? (v.spec.lightbar ? 300 : 160) : 0;
+      this.spot.distance = v.spec.lightbar ? 120 : 70;
+      this.spot.angle = v.spec.lightbar ? 0.82 : 0.62;
       this.cam.update(dt, v, !this.playing);
       const splash = run ? this.effects(dt, v) : 0;
       this.particles.update(dt, this.T);

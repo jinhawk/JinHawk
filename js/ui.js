@@ -493,7 +493,7 @@
   class HUD {
     constructor() {
       this.el = {};
-      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn']) this.el[id] = $(id);
+      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn']) this.el[id] = $(id);
       this.buildCompass();
       this.cache = {};
       this.popQ = [];
@@ -549,6 +549,11 @@
       this.pressed(e.tDiff, v.diff);
       e.tDiff.disabled = !sp.diffLock;
       this.pressed(e.tWinch, !!v.winch);
+      if (this.cache.air !== !!sp.ctis) {
+        this.cache.air = !!sp.ctis;
+        e.tAir.classList.toggle('hidden', !sp.ctis);
+      }
+      this.pressed(e.tAir, !!v.airDown);
       this.pressed(e.tLight, v.lights);
       e.tReel.classList.toggle('hidden', !v.winch);
       // compass: camYaw is the camera's orbit angle, so it looks the opposite way.

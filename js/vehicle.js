@@ -110,6 +110,7 @@
       lightPt: [0, 0.39, 1.75],
       seat: [0.405, 0.93, -0.44],
       eye: [0.405, 1.2, -0.36],
+      barAt: [0, 1.5, 0.46],
       chassis: [
         [0.8, 0.0, 1.85], [-0.8, 0.0, 1.85], [0.42, -0.05, 1.92], [-0.42, -0.05, 1.92],
         [0.78, -0.1, -2.1], [-0.78, -0.1, -2.1], [0, -0.12, -2.2],
@@ -385,11 +386,34 @@
     { name: 'Black', v: 0x1a1b1c },
     { name: 'Sand', v: 0xcbb88f },
   ];
-  DR.MOD_PRICE = { paint: 450, roof: 250, stripes: 150 };
+  DR.MOD_PRICE = { paint: 450, roof: 250, stripes: 150, rims: 300 };
+  // what each tyre does, for the workshop
+  DR.TYRE_INFO = [
+    'Quiet on roads, fair everywhere.',
+    'Open lugs that clean themselves: better in mud.',
+    'Huge lugs: the best in deep mud, skittish on rock and roads.',
+    'Wide and smooth: floats on sand, slips on wet rock.',
+    'Soft sticky rubber: climbs rock and ledges, clogs in mud.',
+  ];
+  DR.RIMS = [
+    { name: 'Stock', hex: null },
+    { name: 'Gloss black', hex: 0x0e0e0e },
+    { name: 'Steel', hex: 0x74787a },
+    { name: 'Bronze', hex: 0x7a5a2c },
+    { name: 'White', hex: 0xd8d8d4 },
+    { name: 'Red', hex: 0x8a1c14 },
+  ];
+  // bolt-on equipment: one-off fits
+  DR.EQUIP = {
+    skid: { name: 'Skid plates', price: 650, rank: 1, info: 'Steel under the belly: slides over rock and takes the hits.' },
+    lightbar: { name: 'Roof light bar', price: 500, rank: 1, info: 'Night turns to day: far brighter, wider headlights.' },
+    crawl: { name: 'Crawler gears', price: 900, rank: 2, info: 'A deeper low range: more pull, slower crawl.' },
+    ctis: { name: 'Air-down kit', price: 1200, rank: 2, info: 'Drop the tyre pressure from the dash: floats in mud and sand, slower on roads.' },
+  };
 
   // Upgrades fitted at the garage
   DR.UPGRADES = {
-    tires: { name: 'Tyres', levels: ['All-terrain', 'Mud-terrain', 'Extreme mud'], price: [0, 900, 2200], rank: [1, 1, 3] },
+    tires: { name: 'Tyres', levels: ['All-terrain', 'Mud-terrain', 'Extreme mud', 'Sand paddle', 'Rock crawler'], price: [0, 900, 2200, 1400, 1800], rank: [1, 1, 3, 2, 2] },
     engine: { name: 'Engine', levels: ['Stock', 'Tuned', 'Heavy-duty'], price: [0, 1300, 2900], rank: [1, 2, 4] },
     tank: { name: 'Fuel tank', levels: ['Stock', 'Long-range'], price: [0, 650], rank: [1, 1] },
     snorkel: { name: 'Snorkel', levels: ['None', 'Raised intake'], price: [0, 750], rank: [1, 2] },
@@ -411,7 +435,32 @@
       sp.grip *= 0.94;
       sp.clogK = 0.5;
       sp.area = 1.16;
+      sp.rockGrip = 0.92;
+    } else if (up.tires === 3) {
+      // sand paddles: wide, smooth, low pressure
+      sp.sandGrip = 1.32;
+      sp.mudGrip *= 1.04;
+      sp.grip *= 0.95;
+      sp.rockGrip = 0.9;
+      sp.area = 1.25;
+      sp.clogK = 0.8;
+    } else if (up.tires === 4) {
+      // rock crawlers: soft compound, sticky on stone, packs up in mud
+      sp.rockGrip = 1.25;
+      sp.grip *= 1.04;
+      sp.clogK = 1.25;
     }
+    if (up.tires) {
+      sp.tyreType = ['at', 'mt', 'mt', 'ball', 'at'][up.tires];
+      sp.tyreStyle = [0, 1, 2, 'ball', 0][up.tires];
+    }
+    if (up.skid) sp.skid = true;
+    if (up.lightbar) sp.lightbar = true;
+    if (up.crawl && sp.low) {
+      sp.low.mult *= 1.35;
+      sp.low.top *= 0.8;
+    }
+    if (up.ctis) sp.ctis = true;
     if (up.engine) {
       sp.engine *= up.engine === 2 ? 1.32 : 1.16;
       if (sp.power) sp.power *= up.engine === 2 ? 1.32 : 1.16;
@@ -450,12 +499,13 @@
     if (up.paint) look.paint = DR.PAINTS[up.paint] ? DR.PAINTS[up.paint].hex : null;
     if (up.roof !== undefined && DR.ROOFS[up.roof]) look.roof = DR.ROOFS[up.roof].v;
     if (up.stripes === 0) look.stripes = false;
+    if (up.rims && DR.RIMS[up.rims]) look.rimCol = DR.RIMS[up.rims].hex;
     sp.mods = { look };
     return sp;
   };
   // which upgrade slots make sense for a vehicle
   DR.upgradeSlots = function (base) {
-    const out = ['tires', 'engine', 'tank', 'winch'];
+    const out = ['engine', 'tank', 'winch'];
     if (!base.snorkel) out.push('snorkel');
     if (!base.diffLock) out.push('diff');
     return out;
@@ -753,7 +803,7 @@
           this.shiftUp = g > g0;
         }
         this.ag = g;
-        top = gt[g] * sp.top;
+        top = gt[g] * sp.top * (this.airDown ? 0.72 : 1);
         mult = DR.lerp(sp.low.mult * 0.85, 1, g / 3);
       }
       this.gearLabel = this.gear === 'A' ? (dir < 0 ? 'R' : 'A' + ((this.ag || 0) + 1)) : this.gear;
@@ -854,6 +904,9 @@
         const soft = w.mat === DR.MAT.MUD || w.mat === DR.MAT.DEEP;
         let mu = mp.mu * sp.grip;
         if (soft) mu *= sp.mudGrip * (1 + 0.12 * (this.wiggle || 0));
+        if (w.mat === DR.MAT.SAND) mu *= (sp.sandGrip || 1) * (this.airDown ? 1.22 : 1);
+        else if (w.mat === DR.MAT.ROCK || w.mat === DR.MAT.REDROCK || w.mat === DR.MAT.GRAVEL) mu *= sp.rockGrip || 1;
+        if (this.airDown && soft) mu *= 1.08;
         if (w.water) mu *= 0.88;
         mu *= 1 - rain * RAIN_MU[w.mat];
         mu *= 1 - 0.24 * w.clog;
@@ -1035,7 +1088,7 @@
         if (w.water) w.clog = Math.max(0, w.clog - dt * 0.35);
         if (sl > 5) w.clog = Math.max(0, w.clog - dt * 0.06 * (sl - 5));
         // rolling resistance + climbing out of the rut + viscous mud drag + suction
-        let Frr = w.N * (mp.crr * (1 + rain * 0.4) + 0.16 * dr * dr + (w.water ? 0.03 : 0) + (soft ? 0.1 * dr * av + 0.2 * w.suck : 0));
+        let Frr = w.N * (mp.crr * (1 + rain * 0.4) * (this.airDown && !soft && w.mat !== DR.MAT.SAND ? 1.6 : 1) + 0.16 * dr * dr + (w.water ? 0.03 : 0) + (soft ? 0.1 * dr * av + 0.2 * w.suck : 0));
         Frr = Math.min(Frr, (av * w.meL) / dt) * Math.sign(w.vLong);
         tA.copy(w.n).multiplyScalar(w.N);
         this.addForce(tA, w.cp);
@@ -1044,7 +1097,7 @@
         tC.copy(w.cp).addScaledVector(up, tB.dot(up) * 0.42);
         this.addForce(tA, tC);
         if (mp.depth > 0) {
-          const area = w.wid * r * 0.75 * sp.area;
+          const area = w.wid * r * 0.75 * sp.area * (this.airDown ? 1.32 : 1);
           const p = w.N / area / 1000;
           const bear = mp.bear * (1 - rain * 0.3);
           const f = Math.pow(DR.clamp((p - 0.3 * bear) / (3 * bear), 0, 1), 0.7) / (1 + 0.12 * av);
@@ -1076,12 +1129,12 @@
         const Fn = Math.max(0, (soft ? kc * 0.3 : kc) * Math.min(pen, 0.5) - cc * vn);
         tC.copy(tB).addScaledVector(tN, -vn);
         const vt = tC.length();
-        const muC = soft ? 0.55 : 0.5;
+        const muC = soft ? 0.55 : sp.skid ? 0.32 : 0.5;
         tD.copy(tN).multiplyScalar(Fn);
         if (vt > 1e-4) tD.addScaledVector(tC, -Math.min(muC * Fn, (vt * m) / 6 / dt) / vt);
         this.addForce(tD, wp);
         if (p[1] < 0.2) this.belly++;
-        if (-vn > 5.5) this.hurt((-vn - 5.5) * 3.5);
+        if (-vn > 5.5) this.hurt((-vn - 5.5) * (sp.skid && p[1] < 0.2 ? 1.2 : 3.5));
         if (soft && vt > 0.1) T.deform(wp.x, wp.z, 0.55, DR.MATP[mat].depth, 0.003, 6, 0, tC.x / vt, tC.z / vt);
       }
 

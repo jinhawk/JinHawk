@@ -293,6 +293,36 @@
       }
       box.appendChild(h('p', 'note', 'A lift buys ground clearance and articulation but rolls more. Bigger tyres float in mud and climb rock; pair them with a lift.'));
       el.appendChild(box);
+      // tyre types
+      const tb = h('div', 'gcard');
+      tb.appendChild(h('h4', '', 'Tyres'));
+      const TU = DR.UPGRADES.tires,
+        curT = v.up.tires || 0;
+      TU.levels.forEach((nm, i) => {
+        const row = h('div', 'uprow');
+        const left = h('div', '', nm + (i === curT ? ' (fitted)' : ''));
+        left.appendChild(h('em', '', DR.TYRE_INFO[i]));
+        const locked = P.rank < TU.rank[i];
+        const cost = i ? TU.price[i] : 150;
+        const b = btn(i === curT ? 'Fitted' : locked ? 'Rank ' + TU.rank[i] : 'Fit ' + money(cost), () => g.fitTyres(v, i), { disabled: i === curT || !here || locked || P.s.money < cost, primary: !locked && here && i !== curT && P.s.money >= cost });
+        row.append(left, b);
+        tb.appendChild(row);
+      });
+      el.appendChild(tb);
+      // equipment
+      const eb = h('div', 'gcard');
+      eb.appendChild(h('h4', '', 'Equipment'));
+      for (const key in DR.EQUIP) {
+        const E = DR.EQUIP[key];
+        const on = !!v.up[key];
+        const row = h('div', 'uprow');
+        const left = h('div', '', E.name + (on ? ' (fitted)' : ''));
+        left.appendChild(h('em', '', E.info));
+        const locked = P.rank < E.rank;
+        row.append(left, btn(on ? 'Remove' : locked ? 'Rank ' + E.rank : 'Fit ' + money(E.price), () => g.fitEquip(v, key), { disabled: !here || (!on && (locked || P.s.money < E.price)), primary: !on && !locked && here && P.s.money >= E.price }));
+        eb.appendChild(row);
+      }
+      el.appendChild(eb);
       // the old performance upgrades
       const perf = h('div', 'gcard');
       perf.appendChild(h('h4', '', 'Performance'));
@@ -318,6 +348,21 @@
         sws.appendChild(b);
       });
       pb.appendChild(sws);
+      const curRim = v.up.rims || 0;
+      pb.appendChild(h('p', '', `Rims: ${DR.RIMS[curRim].name} · ${money(DR.MOD_PRICE.rims)}`));
+      const rs = h('div', 'swatches');
+      DR.RIMS.forEach((rm, i) => {
+        const b = h('button', 'sw' + (i === curRim ? ' on' : ''));
+        b.style.background = rm.hex === null ? 'linear-gradient(135deg, #2b2d2a 50%, #6d706a 50%)' : '#' + rm.hex.toString(16).padStart(6, '0');
+        b.title = b.ariaLabel = rm.name + ' rims';
+        b.disabled = i === curRim || !here || P.s.money < DR.MOD_PRICE.rims;
+        b.addEventListener('click', (e) => {
+          e.preventDefault();
+          g.restyle(v, 'rims', i);
+        });
+        rs.appendChild(b);
+      });
+      pb.appendChild(rs);
       if (v.base.id === 'hare') {
         const curRoof = v.up.roof || 0;
         pb.appendChild(h('p', '', `Roof: ${DR.ROOFS[curRoof].name} · ${money(DR.MOD_PRICE.roof)}`));
