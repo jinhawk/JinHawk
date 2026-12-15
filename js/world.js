@@ -1269,10 +1269,11 @@
           if (mi === M.ROCK) p *= 0.35;
           if (mi === M.MUD) p *= 0.45;
           if (rv > p) continue;
-          const birchP = 0.18 + 0.4 * (1 - DR.smooth(6, 28, rd)) + (dens < 0.4 ? 0.15 : 0);
+          // spruce-dark taiga: birches mostly in clearings and along the odd stretch of trail
+          const birchP = 0.12 + 0.18 * (1 - DR.smooth(6, 28, rd)) + (dens < 0.4 ? 0.12 : 0);
           let t;
           if (rt < birchP) t = rt < birchP * 0.6 ? TREE.BIRCH_Y : TREE.BIRCH_G;
-          else t = n(x / 50, z / 50) > 0.2 ? TREE.PINE : TREE.SPRUCE;
+          else t = n(x / 50, z / 50) > 0.38 ? TREE.PINE : TREE.SPRUCE;
           const s = 0.75 + rs * 0.6;
           const tree = { x, y: h, z, t, s, rot: rr * 6.283 };
           this.trees.push(tree);

@@ -886,7 +886,7 @@
           sun.shadow.map = null;
         }
       }
-      for (const c of this.scenery.cells) c.mesh.castShadow = q.shadows && q.treeShadows;
+      for (const c of this.scenery.cells) for (const m of c.meshes) m.castShadow = q.shadows && q.treeShadows;
       this.scenery.clearGrass();
       this.syncSeg();
     }

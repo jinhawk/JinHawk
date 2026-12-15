@@ -12,27 +12,111 @@
     sun: 0xffe0b0,
   };
 
-  function treeTemplates() {
+  // a leafy clump: a subdivided sphere with a lumpy outline, soft outward normals and per-vertex
+  // light and dark patches (sunlit leaf clusters over shaded hollows, darker underneath). The
+  // lumps hash the vertex direction, so the duplicated corners of the sphere stay together.
+  function foliageGeo(seed, detail) {
+    const g = new THREE.IcosahedronGeometry(1, detail);
+    const P = g.attributes.position;
+    const N = new Float32Array(P.count * 3),
+      C = new Float32Array(P.count * 3);
+    const d = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      d.fromBufferAttribute(P, i).normalize();
+      const hx = Math.round(d.x * 50),
+        hy = Math.round(d.y * 50),
+        hz = Math.round(d.z * 50);
+      const n1 = DR.hash2(hx * 7 + hz * 13 + seed * 101, hy * 11 + seed);
+      // smooth lumps from a few crossed waves, plus a little per-vertex roughness
+      const n2 = 0.5 + 0.5 * Math.sin(3.1 * d.x + seed) * Math.sin(2.7 * d.y + seed * 0.7) * Math.sin(3.3 * d.z + seed * 1.3) + 0.25 * Math.sin(5.3 * d.x - 4.1 * d.z + seed * 2.1);
+      const r = 0.84 + n1 * 0.08 + n2 * 0.2;
+      P.setXYZ(i, d.x * r, d.y * r * 0.92, d.z * r);
+      const ny = d.y + 0.25;
+      const l = Math.hypot(d.x, ny, d.z);
+      N[i * 3] = d.x / l;
+      N[i * 3 + 1] = ny / l;
+      N[i * 3 + 2] = d.z / l;
+      // leaf clusters that stand out catch the light, hollows between them stay dark
+      const k = (0.6 + 0.4 * DR.clamp(d.y * 0.5 + 0.55, 0, 1)) * (0.7 + n2 * 0.32 + n1 * 0.08);
+      C[i * 3] = k;
+      C[i * 3 + 1] = k;
+      C[i * 3 + 2] = k * 0.96;
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    return g;
+  }
+
+  // level 0: far trees (a stack of plain cones, faceted crowns); 1: near trees on low quality;
+  // 2: near trees on medium and high quality
+  function treeTemplates(level) {
+    const low = level < 2;
     const g = [];
     const mat4 = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx || 1, sy || sx || 1, sz || sx || 1));
     const ys = (lo, hi) => (ly) => lo + (hi - lo) * DR.clamp(ly + 0.5, 0, 1);
-    // spruce
-    {
+    if (level === 0) {
       const parts = [];
-      const trunk = new THREE.CylinderGeometry(0.09, 0.26, 3.4, 5, 1, true);
-      parts.push({ geo: trunk, m: mat4(0, 1.5, 0), color: DR.col(0x3e3024) });
-      const cones = [[2.5, 4.4, 3.2], [2.0, 3.9, 5.3], [1.5, 3.4, 7.2], [0.95, 3.0, 9.0]];
-      for (const [r, h, y] of cones) {
-        const c = new THREE.ConeGeometry(r, h, 8, 1, true);
-        parts.push({ geo: c, m: mat4(0, y, 0), color: DR.col(0x223020), shade: (ly) => 0.55 + 0.45 * DR.clamp(ly / h + 0.5, 0, 1) });
-      }
+      parts.push({ geo: new THREE.CylinderGeometry(0.09, 0.26, 3.4, 5, 1, true), m: mat4(0, 1.5, 0), color: DR.col(0x3b2e22) });
+      const cones = [[2.6, 4.2, 3.4], [2.1, 3.8, 5.6], [1.55, 3.4, 7.7], [1.0, 3.0, 9.6], [0.5, 2.2, 11.4]];
+      for (const [r, h, y] of cones) parts.push({ geo: new THREE.ConeGeometry(r, h, 8, 1, true), m: mat4(0, y, 0), color: DR.col(0x2b3d25), shade: (ly) => 0.55 + 0.45 * DR.clamp(ly / h + 0.5, 0, 1) });
       g.push(DR.merge(parts));
+    } else {
+    // spruce: a bare lower trunk under ragged tiers of drooping branches. Each tier is a star of
+    // branch tips (pale, catching the light) and notches (dark, in shade) around a raised centre,
+    // with soft outward normals so the crown reads as foliage, not facets. Lower tiers sit in the
+    // shade of the ones above.
+    {
+      const TIERS = low ? 6 : 9,
+        N = low ? 8 : 12;
+      const pos = [],
+        nor = [],
+        col = [],
+        idx = [];
+      const tipC = DR.col(0x46663b),
+        inC = DR.col(0x1a2714);
+      const add = (x, y, z, nx, ny, nz, c, k) => {
+        pos.push(x, y, z);
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nor.push(nx / l, ny / l, nz / l);
+        col.push(c.r * k, c.g * k, c.b * k);
+        return pos.length / 3 - 1;
+      };
+      const span = 9.7 / TIERS;
+      for (let i = 0; i < TIERS; i++) {
+        const f = i / TIERS;
+        const y0 = 1.5 + i * span;
+        const r = 0.3 + 2.55 * Math.pow(1 - f, 0.95);
+        const hh = (2.4 - f * 0.9) * (span / 1.08);
+        const rot = i * 0.73;
+        const lit = 0.6 + 0.4 * f;
+        const apex = add(0, y0 + hh, 0, 0, 1, 0, inC, lit * 1.15);
+        const ring = [];
+        for (let j = 0; j < N * 2; j++) {
+          const a = rot + (j / (N * 2)) * Math.PI * 2;
+          const tip = j % 2 === 0;
+          const jr = tip ? r * (0.86 + DR.hash2(i * 31 + j, 5) * 0.28) : r * 0.68;
+          const yy = tip ? y0 - r * (0.12 + DR.hash2(i * 17 + j, 9) * 0.1) : y0 + hh * 0.14;
+          ring.push(add(Math.cos(a) * jr, yy, Math.sin(a) * jr, Math.cos(a), 0.6, Math.sin(a), tip ? tipC : inC, lit * (tip ? 1 : 0.85)));
+        }
+        for (let j = 0; j < N * 2; j++) idx.push(apex, ring[(j + 1) % (N * 2)], ring[j]);
+      }
+      const crown = new THREE.BufferGeometry();
+      crown.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      crown.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      crown.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      crown.setIndex(idx);
+      const parts = [];
+      parts.push({ geo: new THREE.CylinderGeometry(0.07, 0.3, 4.2, 6, 1, true), m: mat4(0, 2.1, 0), color: DR.col(0x3b2e22) });
+      parts.push({ geo: crown, m: mat4(0, 0, 0), color: null });
+      parts.push({ geo: new THREE.ConeGeometry(0.16, 1.4, 5, 1, true), m: mat4(0, 1.5 + 9.7 + 0.5, 0), color: DR.col(0x2a3f24) });
+      g.push(DR.merge(parts));
+    }
     }
     // pine
     {
       const parts = [{ geo: new THREE.CylinderGeometry(0.1, 0.24, 9.4, 5, 1, true), m: mat4(0, 4.7, 0), color: DR.col(0x7a5035) }];
       const blobs = [[0, 9.3, 0, 2.3, 1.3, 2.3], [0.9, 8.5, 0.5, 1.6, 1.0, 1.6], [-0.8, 9.9, -0.4, 1.4, 0.9, 1.4], [0.2, 10.4, 0.6, 1.2, 0.8, 1.2]];
-      blobs.forEach((b, i) => parts.push({ geo: DR.icoGeo(10 + i), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(0x2c4022), shade: ys(0.55, 1.05) }));
+      blobs.forEach((b, i) => parts.push({ geo: level === 0 ? DR.icoGeo(10 + i) : foliageGeo(10 + i, level - 1), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(0x2c4022), shade: ys(0.55, 1.05) }));
       g.push(DR.merge(parts));
     }
     // birch (yellow) and birch (late green)
@@ -40,7 +124,7 @@
       const trunk = new THREE.CylinderGeometry(0.07, 0.16, 7.6, 5, 4, true);
       const parts = [{ geo: trunk, m: mat4(0, 3.8, 0), color: DR.col(0xd9d5c9), shade: (ly, i) => (DR.hash2(i, 7) < 0.3 ? 0.35 : 1) }];
       const blobs = [[0, 6.9, 0, 1.9, 2.3, 1.9], [0.7, 5.6, 0.4, 1.4, 1.5, 1.4], [-0.6, 7.8, -0.3, 1.2, 1.4, 1.2], [-0.4, 5.3, -0.6, 1.1, 1.1, 1.1]];
-      blobs.forEach((b, i) => parts.push({ geo: DR.icoGeo(30 + i), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(leaf), shade: ys(0.6, 1.1) }));
+      blobs.forEach((b, i) => parts.push({ geo: level === 0 ? DR.icoGeo(30 + i) : foliageGeo(30 + i, level - 1), m: mat4(b[0], b[1], b[2], b[3], b[4], b[5]), color: DR.col(leaf), shade: ys(0.6, 1.1) }));
       g.push(DR.merge(parts));
     }
     return g;
@@ -163,7 +247,7 @@
     const cols = [0x4c5a2c, 0x7a6a2a, 0x5b4a25];
     for (let i = 0; i < 3; i++) {
       const m = new THREE.Matrix4().compose(new THREE.Vector3((i - 1) * 0.5, 0.35, (i % 2) * 0.4 - 0.2), new THREE.Quaternion(), new THREE.Vector3(0.7, 0.55, 0.7));
-      parts.push({ geo: DR.icoGeo(70 + i), m, color: DR.col(cols[i]) });
+      parts.push({ geo: foliageGeo(70 + i, 1), m, color: DR.col(cols[i]) });
     }
     return DR.merge(parts);
   }
@@ -367,15 +451,52 @@
     buildForest() {
       const W = this.W,
         scene = this.scene;
-      const tpl = treeTemplates(),
+      // trees come in two detail levels per cell: full near the camera, plain further out
+      const tplNear = treeTemplates(this.q.shadows ? 2 : 1),
+        tplFar = treeTemplates(0),
         rocks = rockTemplates(),
         bush = bushTemplate();
       this.forestMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      // foliage gets a dappled leaf pattern in world space (two octaves of value noise), so big
+      // crown faces read as clusters of leaves and needles; bark, stone and wood stay as they are
+      this.forestMat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vFW;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+varying vec3 vFW;
+float fHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float fNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(fHash(i), fHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(fHash(i + vec3(0.0, 1.0, 0.0)), fHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(fHash(i + vec3(0.0, 0.0, 1.0)), fHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(fHash(i + vec3(0.0, 1.0, 1.0)), fHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+  // foliage by hue: well above blue in green, and not redder than it is green (bark, wood, red rock)
+  float leafy = smoothstep(1.6, 2.4, vColor.g / max(vColor.b, 1e-4)) * (1.0 - smoothstep(1.05, 1.25, vColor.r / max(vColor.g, 1e-4)));
+  float lf = fNoise(vFW * 2.4) * 0.6 + fNoise(vFW * 6.3) * 0.4;
+  diffuseColor.rgb *= mix(1.0, 0.62 + lf * 0.66, leafy);`
+          );
+      };
       const CS = 64,
         NC = W.size / CS;
-      const buckets = [];
-      for (let i = 0; i < NC * NC; i++) buckets.push([]);
-      const put = (x, z, part) => buckets[DR.clamp(Math.floor(z / CS), 0, NC - 1) * NC + DR.clamp(Math.floor(x / CS), 0, NC - 1)].push(part);
+      const buckets = [],
+        nearB = [],
+        farB = [];
+      for (let i = 0; i < NC * NC; i++) {
+        buckets.push([]);
+        nearB.push([]);
+        farB.push([]);
+      }
+      const cellOf = (x, z) => DR.clamp(Math.floor(z / CS), 0, NC - 1) * NC + DR.clamp(Math.floor(x / CS), 0, NC - 1);
+      const put = (x, z, part) => buckets[cellOf(x, z)].push(part);
       const q = new THREE.Quaternion(),
         up = new THREE.Vector3(0, 1, 0);
       for (const t of W.trees) {
@@ -383,7 +504,10 @@
         const tint = 0.82 + DR.hash2((t.x * 10) | 0, (t.z * 10) | 0) * 0.3;
         // desert junipers: squat, dusty grey-green
         const col = t.dry ? new THREE.Color(tint * 1.05, tint * 0.98, tint * 0.7) : new THREE.Color(tint, tint, tint);
-        put(t.x, t.z, { geo: tpl[t.t], m: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.clone(), new THREE.Vector3(t.s * (t.dry ? 1.5 : 1), t.s * (0.9 + tint * 0.15), t.s * (t.dry ? 1.5 : 1))), color: col });
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.clone(), new THREE.Vector3(t.s * (t.dry ? 1.5 : 1), t.s * (0.9 + tint * 0.15), t.s * (t.dry ? 1.5 : 1)));
+        const k = cellOf(t.x, t.z);
+        nearB[k].push({ geo: tplNear[t.t], m, color: col });
+        farB[k].push({ geo: tplFar[t.t], m, color: col });
       }
       for (const r of W.rocks) {
         q.setFromAxisAngle(up, r.rot);
@@ -427,15 +551,21 @@
         q.setFromAxisAngle(up, b.rot);
         put(b.x, b.z, { geo: bush, m: new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y - 0.1, b.z), q.clone(), new THREE.Vector3(b.s, b.s * (b.dry ? 0.7 : 1), b.s)), color: b.dry ? new THREE.Color(1.35, 1.2, 0.75) : null });
       }
-      for (let i = 0; i < buckets.length; i++) {
-        if (!buckets[i].length) continue;
-        const mesh = new THREE.Mesh(DR.merge(buckets[i]), this.forestMat);
+      const mk = (parts) => {
+        if (!parts.length) return null;
+        const mesh = new THREE.Mesh(DR.merge(parts), this.forestMat);
         mesh.castShadow = this.q.shadows && this.q.treeShadows;
         mesh.receiveShadow = this.q.shadows;
         mesh.matrixAutoUpdate = false;
         scene.add(mesh);
-        this.cells.push({ mesh, x: ((i % NC) + 0.5) * CS, z: (Math.floor(i / NC) + 0.5) * CS });
+        return mesh;
+      };
+      for (let i = 0; i < buckets.length; i++) {
+        const c = { other: mk(buckets[i]), near: mk(nearB[i]), far: mk(farB[i]), x: ((i % NC) + 0.5) * CS, z: (Math.floor(i / NC) + 0.5) * CS };
+        c.meshes = [c.other, c.near, c.far].filter(Boolean);
+        if (c.meshes.length) this.cells.push(c);
       }
+      this.lodD = 70 + (this.q.drawDist - 120) * 0.5;
       this.grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     }
 
@@ -811,7 +941,13 @@
           cz = ch.cj * 2 * half + half;
         ch.mesh.visible = Math.hypot(Math.max(0, Math.abs(cx - fx) - half), Math.max(0, Math.abs(cz - fz) - half)) < q.drawDist + 40;
       }
-      for (const c of this.cells) c.mesh.visible = Math.hypot(c.x - fx, c.z - fz) < vis;
+      for (const c of this.cells) {
+        const d = Math.hypot(c.x - fx, c.z - fz),
+          on = d < vis;
+        if (c.other) c.other.visible = on;
+        if (c.near) c.near.visible = on && d < this.lodD;
+        if (c.far) c.far.visible = on && d >= this.lodD;
+      }
       // grass
       if (q.grassDensity > 0) {
         const R = q.grassDist;
