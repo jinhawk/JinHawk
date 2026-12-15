@@ -13,6 +13,31 @@ python3 -m http.server 8080
 
 It's also a PWA (`manifest.webmanifest`): on a phone, "Add to Home Screen" gives a full-screen landscape app.
 
+### Android app
+
+`android/` wraps the game in a small native Android app (Android 7.0 and newer): one full-screen,
+landscape WebView that plays the game from the APK's own files, offline, with no permissions. The
+back button opens and closes the pause menu, and the game saves when the app goes to the
+background.
+
+```sh
+export ANDROID_SDK_ROOT=~/Android/Sdk   # with "platforms;android-34" and "build-tools;34.0.0"
+android/build.sh                        # writes android/DeepRut.apk
+```
+
+The build copies the game, bundles three.js and the fonts, compiles the activity with the SDK's own
+tools (aapt2, javac, d8, zipalign, apksigner; no Gradle) and signs it with
+`android/keystore/deeprut.jks`, making that key the first time. The key and the build output stay
+out of git. Keep the key: Android only installs an update over an earlier version (keeping its saved
+game) when both are signed with the same key. `android/tools/make-icons.js` redraws the launcher
+icons from `icon.svg`.
+
+To install, copy the APK to the phone, open it, and allow installs from that app when Android asks.
+
+On phones the game picks its graphics preset from the device (memory, cores, GPU), caps the frame
+rate at 60 (or 30 in Settings, to save battery) on 90 and 120 Hz screens, lowers the resolution when
+frames run slow and, if that's not enough, steps down to Low once. Settings also has a HUD size.
+
 ## Controls
 
 | Touch | Keyboard | Action |
@@ -56,7 +81,8 @@ The career saves to localStorage automatically.
 - `js/hare.js`, `assets/hare/`: the Hare's detailed model, converted from a supplied 4x4 model: quantized meshes (an HD set and a lighter set for phones) and textures, with third-party badges, lettering and the plate replaced by the game's own. Its paint recolours through a mask so the weathering stays.
 - `js/progress.js`, `js/menu.js`: contracts, ranks, trials, caches, achievements, the garage and the save data.
 - `js/scenery.js`, `js/fx.js`: spruce taiga (ragged drooping spruces and leafy birches and pines, with a near and a far level of detail), rounded boulders, sky, river and ponds, rain, lit 3D mud clods that tumble off the tyres and land as wet splats, spray and drips, tyre tracks printed with each tyre's tread that fade over minutes, and synthesised sound. Every truck has its own engine: the oscillator runs at the engine-cycle rate with an exhaust pulse at each firing angle of its cylinder layout (a V-twin buggy on a CVT, a cross-plane V8 Hare, four-, five- and six-cylinder diesels and a V8 diesel hauler), through a load-driven clipper and the exhaust's own resonances, with injector clatter, turbo whistle and surge, an engine brake, a cooling fan, gear shifts, air brakes, suspension clunks, gravel crunch, sand hiss, mud squelch, tread hum, water and a reverse beeper. The driver's seat hears the cab.
-- `js/ui.js`, `js/main.js`: touch HUD with an instrument cluster (tachometer scaled to each engine, speed and gear, a wheel traction display, a tilt meter and dashboard lamps), minimap with fog of war, four camera views, fleet, towing, game loop and weather.
+- `android/`: the Android app (manifest, `MainActivity.java`, resources, icons, bundled fonts and the build script).
+- `js/ui.js`, `js/main.js`: touch HUD (a compact layout on phones held sideways that keeps the middle of the screen clear, and a size setting) with an instrument cluster (tachometer scaled to each engine, speed and gear, a wheel traction display, a tilt meter and dashboard lamps), minimap with fog of war, four camera views, fleet, towing, game loop and weather.
 
 Graphics presets (Low, Medium, High) change resolution, shadows, grass, rain density and view distance. The game also adjusts resolution on the fly to hold the frame rate.
 

@@ -51,8 +51,9 @@
 
   <div id="steer" aria-label="Steering"><div class="rail"></div><div class="ticks"></div><div id="steerKnob"></div></div>
 
+  <div class="acts"><button id="action2" class="hidden"></button><button id="action" class="hidden"></button></div>
+
   <div class="bc">
-    <div class="acts"><button id="action2" class="hidden"></button><button id="action" class="hidden"></button></div>
     <div id="warn"></div>
     <div id="dash">
       <canvas id="dashC" aria-hidden="true"></canvas>
@@ -93,6 +94,8 @@
         <div class="row seg" id="qualSeg"><span>Graphics</span><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
         <div class="row seg" id="sndSeg"><span>Sound</span><button data-s="on">On</button><button data-s="off">Off</button></div>
         <div class="row seg" id="wxSeg"><span>Weather</span><button data-w="on">Changing</button><button data-w="off">Always dry</button></div>
+        <div class="row seg" id="hudSeg"><span>HUD size</span><button data-h="0.85">Small</button><button data-h="1">Normal</button><button data-h="1.15">Large</button></div>
+        <div class="row seg" id="fpsSeg"><span>Frame rate</span><button data-f="60">60 fps</button><button data-f="30">30 fps, saves battery</button></div>
         <details>
           <summary>How to drive</summary>
           <ul class="help">

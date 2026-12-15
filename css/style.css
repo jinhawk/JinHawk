@@ -13,6 +13,7 @@
   --st: env(safe-area-inset-top, 0px);
   --sb: env(safe-area-inset-bottom, 0px);
   --ui: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --hs: 1; /* HUD size, from Settings */
   color-scheme: dark;
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
@@ -87,7 +88,7 @@ button { font: inherit; color: inherit; touch-action: none; }
 #mini { width: 112px; height: 112px; border-radius: 50%; background: #2a2b22; box-shadow: 0 0 0 2px rgba(14, 15, 12, 0.9), 0 0 0 4px rgba(241, 238, 228, 0.22), 0 4px 14px rgba(0, 0, 0, 0.4); }
 
 #toggles {
-  position: absolute; left: calc(10px + var(--sl)); bottom: calc(118px + var(--sb));
+  position: absolute; left: calc(10px + var(--sl)); bottom: calc(118px * var(--hs) + var(--sb));
   display: grid; grid-template-columns: repeat(2, 72px); gap: 7px;
 }
 .tg {
@@ -140,7 +141,8 @@ button { font: inherit; color: inherit; touch-action: none; }
 #steer.active #steerKnob { background: radial-gradient(circle at 40% 35%, #ffe0c8, var(--hot) 70%); }
 
 .bc { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-#dash { position: relative; width: 300px; height: 136px; margin-bottom: -6px; }
+/* the cluster fits between the steering pad and the pedals at any HUD size */
+#dash { position: relative; width: min(300px, calc((100vw - 2 * min(40vw, 330px) * var(--hs) - 32px) / var(--hs))); height: 136px; margin-bottom: -6px; }
 #dashC { position: absolute; inset: 0; width: 100%; height: 100%; }
 #warn { font-size: 15px; color: var(--hot2); text-shadow: 0 1px 3px #000; text-align: center; max-width: 40vw; }
 #warn.bad { color: var(--bad); }
@@ -149,21 +151,13 @@ button { font: inherit; color: inherit; touch-action: none; }
   padding: 0 22px; font-size: 19px; font-weight: 700; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); position: relative; overflow: hidden;
 }
 #action .prog, #action2 .prog { position: absolute; left: 0; bottom: 0; height: 4px; background: #10221e; }
-.acts { display: flex; gap: 8px; }
+.acts { position: absolute; right: calc(10px + var(--sr)); bottom: calc(232px * var(--hs) + var(--sb)); width: max-content; max-width: 60vw; display: flex; justify-content: flex-end; gap: 8px; pointer-events: none; }
 #action2 {
   pointer-events: auto; background: #e9e1c9; color: #1c1a12; border: 0; border-radius: 12px; min-height: 52px;
   padding: 0 18px; font-size: 17px; font-weight: 700; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); position: relative; overflow: hidden;
 }
 #action.alt { background: #e9e1c9; color: #1c1a12; }
-/* phones held sideways: keep the action buttons between the steering pad and the pedals */
-@media (orientation: landscape) and (max-width: 1000px) {
-  #steer { width: min(36vw, 300px); }
-  #dash { width: min(236px, calc(100vw - 2 * min(36vw, 300px) - 32px)); height: 112px; }
-  .acts { flex-direction: column; align-items: stretch; max-width: calc(100vw - 2 * min(36vw, 300px) - 48px); }
-  #action, #action2 { min-height: 44px; font-size: 16px; line-height: 1.1; padding: 6px 12px; }
-}
-
-#rbtns { position: absolute; right: calc(10px + var(--sr)); bottom: calc(172px + var(--sb)); display: flex; gap: 6px; }
+#rbtns { position: absolute; right: calc(10px + var(--sr)); bottom: calc(172px * var(--hs) + var(--sb)); display: flex; gap: 6px; }
 #pedals { position: absolute; right: calc(10px + var(--sr)); bottom: calc(12px + var(--sb)); display: flex; gap: 10px; align-items: flex-end; }
 .pedal {
   position: relative; width: 86px; height: 112px; border-radius: 16px; overflow: hidden; display: grid; place-items: center; touch-action: none;
@@ -181,24 +175,74 @@ button { font: inherit; color: inherit; touch-action: none; }
 
 @media (orientation: portrait) {
   /* phone held upright: one row of toggles above the steering pad, gauge and actions above that */
-  #toggles { grid-template-columns: repeat(4, 66px); bottom: calc(172px + var(--sb)); }
+  #toggles { grid-template-columns: repeat(4, 66px); bottom: calc(172px * var(--hs) + var(--sb)); }
   .tg { min-height: 52px; }
   #steer { width: 46vw; }
-  #rbtns { bottom: calc(176px + var(--sb)); flex-direction: column; }
-  .tc { left: calc(10px + var(--sl)); transform: none; top: calc(122px + var(--st)); width: calc(100vw - 150px - var(--sl) - var(--sr)); }
-  .bc { bottom: calc(232px + var(--sb)); }
-  #dash { width: min(300px, calc(100vw - 150px)); height: 124px; }
+  #rbtns { bottom: calc(176px * var(--hs) + var(--sb)); flex-direction: column; }
+  .tc { left: calc(10px + var(--sl)); transform: none; top: calc(122px * var(--hs) + var(--st)); width: calc(100vw - 150px - var(--sl) - var(--sr)); }
+  .bc { bottom: calc(232px * var(--hs) + var(--sb)); }
+  .acts { bottom: auto; top: calc(232px * var(--hs) + var(--st)); flex-direction: column; align-items: flex-end; max-width: 46vw; }
+  #dash { width: min(300px, calc((100vw - 150px * var(--hs)) / var(--hs))); height: 124px; }
   .tr { flex-direction: column-reverse; align-items: flex-end; }
   #obj { max-width: 112px; font-size: 13px; }
 }
-@media (max-height: 360px) {
-  #toggles { grid-template-columns: repeat(3, 80px); bottom: calc(112px + var(--sb)); }
-  .tg.reel { grid-column: span 1; }
-  .pedal { height: 96px; } .pedal.gas { height: 124px; }
-  #rbtns { bottom: calc(142px + var(--sb)); }
-  #mini { width: 92px; height: 92px; }
-  .tg { min-height: 46px; } .tg svg { width: 20px; height: 20px; }
-  #dash { width: min(222px, calc(100vw - 2 * min(36vw, 300px) - 32px)); height: 100px; }
+/* ---------- phones held sideways: a compact HUD that keeps the middle of the screen clear ----------
+   Panels shrink and lose their labels (the icons stay, with their names for screen readers), the
+   controls hug the bottom corners, and context actions sit on the right, off the truck. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .tl { left: calc(8px + var(--sl)); top: calc(6px + var(--st)); gap: 6px; }
+  #bMenu { width: 40px; height: 40px; }
+  .vinfo { width: 150px; padding: 4px 8px 5px; }
+  .vhead { margin-bottom: 2px; }
+  #vName { font-size: 12.5px; }
+  #vCargo { font-size: 11px; }
+  .vinfo .career { display: none; }
+  .bar { grid-template-columns: 13px 1fr 32px; gap: 5px; font-size: 11.5px; margin-top: 1px; }
+  .bar .ic { width: 13px; height: 13px; }
+  .track.seg { height: 6px; }
+  .tc { width: min(28vw, 240px); top: calc(6px + var(--st)); gap: 4px; }
+  #compass { height: 26px; }
+  #compStrip span { font-size: 11px; top: 2px; }
+  #compStrip span.c { font-size: 14px; top: 0; }
+  #compStrip span.n { display: none; }
+  #compHdg { font-size: 10px; line-height: 12px; }
+  .toast { font-size: 13.5px; padding: 4px 10px; max-width: 46vw; }
+  #trialT { font-size: 22px; }
+  #trialM { font-size: 11px; }
+  .tr { right: calc(8px + var(--sr)); top: calc(6px + var(--st)); gap: 6px; }
+  #mini { width: 84px; height: 84px; }
+  #obj { max-width: 146px; font-size: 12.5px; padding: 4px 8px 5px; }
+  #obj .lbl { font-size: 9px; }
+  #objD { font-size: 11.5px; }
+  .tg span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #toggles { display: flex; gap: 5px; left: calc(8px + var(--sl)); bottom: calc(98px * var(--hs) + var(--sb)); }
+  #toggles .tg { width: 46px; min-height: 42px; border-radius: 11px; padding: 2px; }
+  .tg svg { width: 21px; height: 21px; }
+  .tg.gear span { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 0; }
+  .tg.gear span b { font-size: 10px; }
+  #toggles .tg.reel { width: auto; padding: 0 12px; font-size: 14px; }
+  #toggles .tg.reel span { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  #steer { width: min(30vw, 240px); height: 80px; bottom: calc(10px + var(--sb)); left: calc(8px + var(--sl)); border-radius: 40px; }
+  #steer .rail { left: 40px; right: 40px; }
+  #steer .ticks { top: 26px; bottom: 26px; }
+  #steerKnob { width: 60px; height: 60px; top: 10px; margin-left: -30px; }
+  #rbtns { right: calc(8px + var(--sr)); bottom: calc(144px * var(--hs) + var(--sb)); gap: 5px; }
+  .tg.sm { width: 42px; min-height: 40px; }
+  #pedals { right: calc(8px + var(--sr)); bottom: calc(10px + var(--sb)); gap: 7px; }
+  .pedal { width: 70px; height: 92px; border-radius: 14px; }
+  .pedal.gas { width: 78px; height: 124px; }
+  .pedal span { font-size: 15px; }
+  .pedal small { display: none; }
+  .bc { bottom: calc(8px + var(--sb)); gap: 4px; }
+  #dash { width: min(224px, calc((100vw - 2 * min(30vw, 240px) * var(--hs) - 28px) / var(--hs))); height: 100px; margin-bottom: -4px; }
+  #warn { font-size: 13px; max-width: 34vw; }
+  .acts { right: calc(8px + var(--sr)); bottom: calc(192px * var(--hs) + var(--sb)); gap: 6px; }
+  #action, #action2 { min-height: 38px; max-width: 190px; padding: 4px 12px; font-size: 14px; line-height: 1.1; border-radius: 10px; }
+  .pop { top: 25%; padding: 8px 18px 10px; }
+  .pop b { font-size: 22px; }
+  .pop span { font-size: 14px; }
+  .pop span:nth-child(2) { font-size: 17px; }
+  .pop.rank b { font-size: 26px; }
 }
 
 /* ---------- menu ---------- */
@@ -327,5 +371,14 @@ summary { cursor: pointer; font-size: 17px; min-height: 32px; }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } #load .track i { transition: none; } }
 .job .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #10221e; background: var(--teal); border-radius: 4px; padding: 1px 6px; margin-right: 8px; vertical-align: 2px; }
 .job.side { border-color: rgba(143, 227, 208, 0.35); }
+/* HUD size: every group scales about the corner or edge it hangs from */
+.tl { transform-origin: top left; transform: scale(var(--hs)); }
+.tr { transform-origin: top right; transform: scale(var(--hs)); }
+.tc { transform-origin: top center; transform: translateX(-50%) scale(var(--hs)); }
+#toggles, #steer { transform-origin: bottom left; transform: scale(var(--hs)); }
+#rbtns, #pedals { transform-origin: bottom right; transform: scale(var(--hs)); }
+.bc { transform-origin: bottom center; transform: translateX(-50%) scale(var(--hs)); }
+.acts { transform-origin: bottom right; transform: scale(var(--hs)); }
+@media (orientation: portrait) { .tc { transform-origin: top left; transform: scale(var(--hs)); } .acts { transform-origin: top right; } }
 /* the driving HUD steps out of the way while the pause menu is open */
 body:has(#menu:not(.hidden)) #hud { visibility: hidden; }

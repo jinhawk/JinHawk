@@ -16,6 +16,31 @@
     high: { pr: 2, shadows: true, shadowSize: 2048, treeShadows: true, grassDensity: 480, grassDist: 62, drawDist: 180, nearR: 60, midR: 130, fog: 0.0102, aa: true, rain: 1800 },
   };
   const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  const FPS_KEY = 'deeprut.fps';
+  const HUD_KEY = 'deeprut.hud';
+  const HUD_SIZES = ['0.85', '1', '1.15'];
+  const hudSize = HUD_SIZES.includes(store.get(HUD_KEY)) ? store.get(HUD_KEY) : '1';
+  document.documentElement.style.setProperty('--hs', hudSize);
+  // First run on a phone: choose the preset from what the device reports. Small memory, few
+  // cores or an entry-level GPU (Mali-G5x/G3x/T8xx, Adreno 3xx-5xx and 60x-61x, PowerVR GE)
+  // start on Low; the rest on Medium. Desktops start on High.
+  function defaultQuality() {
+    if (!isTouch) return 'high';
+    const mem = navigator.deviceMemory || 4,
+      cores = navigator.hardwareConcurrency || 4;
+    let gpu = '';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+      const lose = gl && gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    } catch (e) {
+      gpu = '';
+    }
+    const weakGpu = /Mali-(G[35]\d|T[678]\d\d|4\d\d)|Adreno \(TM\) ([345]\d\d|6[01]\d)|PowerVR.*GE\d/i.test(gpu);
+    return mem <= 3 || cores <= 4 || weakGpu ? 'low' : 'medium';
+  }
   const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   const wrapA = (a) => {
     while (a > Math.PI) a -= Math.PI * 2;
@@ -174,6 +199,9 @@
         cam.position.y += (Math.random() - 0.5) * this.shake * 0.3;
         this.shake *= Math.exp(-dt * 6);
       }
+      // a phone held upright has the dashboard and controls across the bottom half: frame the
+      // truck higher so they don't cover it
+      if (!orbit && cam.aspect < 0.9) this.tgt.y -= d * 0.16;
       if (orbit) {
         // push the truck off-centre: towards the right in landscape, the top half in portrait
         const asp = cam.aspect;
@@ -319,15 +347,28 @@
 
   class Game {
     constructor() {
-      this.qName = store.get(Q_KEY) || (isTouch ? 'medium' : 'high');
+      this.qName = store.get(Q_KEY) || defaultQuality();
+      // the player picked this preset (or the game stepped down once already): no automatic step-down
+      this.qChosen = !!store.get(Q_KEY);
+      // phones render at most 60 frames a second (or 30 to save battery) even on 90/120 Hz screens
+      this.fpsCap = isTouch ? (store.get(FPS_KEY) === '30' ? 30 : 60) : 0;
       if (!QUALITY[this.qName]) this.qName = 'medium';
       this.q = Object.assign({}, QUALITY[this.qName]);
       const canvas = $('c');
-      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa || !isTouch, powerPreference: 'high-performance' });
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa || !isTouch, powerPreference: 'high-performance', stencil: false });
       const r = this.renderer;
+      // phones lose the GL context when the app is sent to the background for long; save and
+      // come back with a fresh page instead of a black screen
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        if (this.playing) this.save();
+      });
+      canvas.addEventListener('webglcontextrestored', () => location.reload());
       r.toneMapping = THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = 1.0;
       r.shadowMap.enabled = this.q.shadows;
+      // on phones the sun's shadow map is redrawn every other frame
+      r.shadowMap.autoUpdate = !isTouch;
       r.shadowMap.type = this.qName === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
       this.pr = Math.min(window.devicePixelRatio || 1, this.q.pr);
       r.setPixelRatio(this.pr);
@@ -841,6 +882,24 @@
           this.syncSeg();
         })
       );
+      $('hudSeg').querySelectorAll('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          document.documentElement.style.setProperty('--hs', b.dataset.h);
+          store.set(HUD_KEY, b.dataset.h);
+          this.hud.cluster.sized = false;
+          this.syncSeg();
+        })
+      );
+      // the frame cap only applies on phones and tablets
+      $('fpsSeg').classList.toggle('hidden', !isTouch);
+      $('fpsSeg').querySelectorAll('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          this.fpsCap = +b.dataset.f;
+          store.set(FPS_KEY, b.dataset.f);
+          this.nextT = 0;
+          this.syncSeg();
+        })
+      );
       $('bDone').addEventListener('click', () => {
         $('done').classList.add('hidden');
         this.paused = false;
@@ -859,9 +918,13 @@
       for (const segId of ['qualSeg', 'qualSeg2']) $(segId).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.q === this.qName));
       $('sndSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.s === 'off') === this.audio.muted));
       $('wxSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.w === 'on') === this.P.s.weather));
+      const hs = getComputedStyle(document.documentElement).getPropertyValue('--hs').trim();
+      $('hudSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.h === hs));
+      $('fpsSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.f === this.fpsCap));
     }
     setQuality(name) {
       if (!QUALITY[name]) return;
+      this.qChosen = true;
       this.qName = name;
       store.set(Q_KEY, name);
       const q = QUALITY[name];
@@ -1037,6 +1100,15 @@
       $('menu').classList.add('hidden');
       this.paused = false;
       this.last = performance.now();
+    }
+    // Android back button (called by the app): dismiss the season card, else open or close the
+    // pause menu. On the title screen it returns false and the app closes.
+    onBack() {
+      if (!this.playing) return false;
+      if (!$('done').classList.contains('hidden')) $('bDone').click();
+      else if (!$('menu').classList.contains('hidden')) this.closeMenu();
+      else this.openMenu();
+      return true;
     }
     drawBigMap() {
       this.maps.drawBig(this.mapData());
@@ -1544,6 +1616,13 @@
 
     loop(t) {
       requestAnimationFrame((tt) => this.loop(tt));
+      if (this.fpsCap) {
+        // frame cap: skip callbacks that come early, keeping the average at the cap (2 of 3
+        // frames on a 90 Hz screen, every other frame at 120 Hz)
+        const step = 1000 / this.fpsCap;
+        if (this.nextT && t < this.nextT - 2.5) return;
+        this.nextT = Math.max((this.nextT || t) + step, t);
+      }
       let dt = (t - this.last) / 1000;
       this.last = t;
       if (!(dt > 0)) dt = 1 / 60;
@@ -1673,6 +1752,7 @@
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.audio.horn(run && this.input.horn);
       if (this.playing && !this.paused) this.hud.dash(v, dt);
+      if (isTouch && this.q.shadows) this.renderer.shadowMap.needsUpdate = (this.frameN = (this.frameN || 0) + 1) % 2 === 0;
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {
         this.hudT = 1 / 15;
@@ -1690,13 +1770,23 @@
         this.fpsT = 0;
         this.fpsN = 0;
         const maxPr = Math.min(window.devicePixelRatio || 1, this.q.pr);
+        const goal = this.fpsCap || 60;
         let pr = this.pr;
-        if (fps < 40 && pr > 0.6) pr = Math.max(0.6, pr * 0.85);
-        else if (fps > 57 && pr < maxPr) pr = Math.min(maxPr, pr * 1.1);
+        if (fps < goal * 0.68 && pr > 0.6) pr = Math.max(0.6, pr * 0.85);
+        else if (fps > goal * 0.95 && pr < maxPr) pr = Math.min(maxPr, pr * 1.1);
         if (pr !== this.pr) {
           this.pr = pr;
           this.renderer.setPixelRatio(pr);
           this.resize();
+        }
+        // still slow at the lowest resolution: on a phone, drop to the Low preset once (it is
+        // remembered; Settings can raise it again)
+        this.slowN = this.playing && isTouch && !this.qChosen && pr <= 0.6 && fps < goal * 0.6 ? (this.slowN || 0) + 1 : 0;
+        if (this.slowN >= 2 && this.qName !== 'low') {
+          this.qChosen = true;
+          this.setQuality('low');
+          this.syncSeg();
+          this.hud.toast('Graphics set to Low to keep the game smooth. You can change it in Settings.', 'warn', 5000);
         }
       }
       this.renderer.render(this.scene, this.camera);

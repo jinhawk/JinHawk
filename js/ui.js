@@ -27,9 +27,12 @@
         knob = $('steerKnob');
       let sid = null;
       const setSteer = (e) => {
+        // the pad may be scaled (HUD size): read the finger in screen pixels, move the knob in the
+        // pad's own pixels
         const r = steer.getBoundingClientRect();
-        const half = r.width / 2 - 40;
-        let s = (e.clientX - (r.left + r.width / 2)) / half;
+        const k = r.width / (steer.offsetWidth || r.width);
+        const half = steer.offsetWidth / 2 - 40;
+        let s = (e.clientX - (r.left + r.width / 2)) / (half * k);
         s = DR.clamp(s, -1, 1);
         if (Math.abs(s) < 0.06) s = 0;
         this.touchSteer = s;
@@ -515,6 +518,9 @@
       this.needle = 0;
       this.t = 0;
       this.sized = false;
+      // phones redraw the cluster at 30 frames a second; the needle still eases smoothly
+      this.minDt = window.matchMedia && matchMedia('(pointer: coarse)').matches ? 1 / 31 : 0;
+      this.pend = 0;
       window.addEventListener('resize', () => (this.sized = false));
     }
     size() {
@@ -653,6 +659,10 @@
       c.fillText(text, x + w / 2, y + h / 2 + 0.5);
     }
     draw(v, dt) {
+      this.pend += dt;
+      if (this.pend < this.minDt && this.sized && this.key) return;
+      dt = this.pend;
+      this.pend = 0;
       if (!this.sized) this.size();
       if (!this.sized) return;
       const key = this.W + 'x' + this.H + ':' + v.spec.id;
@@ -868,6 +878,7 @@
       this.el = {};
       for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn', 'compHdg']) this.el[id] = $(id);
       this.cluster = new Dash();
+      window.addEventListener('resize', () => (this.compW = 0));
       this.buildCompass();
       this.cache = {};
       this.popQ = [];
@@ -929,7 +940,9 @@
       const fwdX = -Math.sin(camYaw),
         fwdZ = -Math.cos(camYaw);
       const bearing = ((Math.atan2(fwdX, -fwdZ) * 180) / Math.PI + 360) % 360;
-      const w = e.compStrip.parentElement.clientWidth;
+      // the compass width only changes on resize: reading it every update forces a layout
+      if (!this.compW) this.compW = e.compStrip.parentElement.clientWidth;
+      const w = this.compW;
       this.set('comp', e.compStrip, `translateX(${(w / 2 - (bearing + 360) * this.ppd).toFixed(1)}px)`, 'transform');
       this.set('hdg', e.compHdg, String(Math.round(bearing) % 360).padStart(3, '0'));
       if (objective && objective.target) {

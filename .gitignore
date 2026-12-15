@@ -1,0 +1,5 @@
+# Android build outputs and the signing key (keep the key safe, outside git)
+android/build/
+android/keystore/
+android/DeepRut.apk
+android/*.idsig
