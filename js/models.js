@@ -77,6 +77,11 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
       sh.uniforms.uMudWet = U.wet || { value: 0 };
       sh.uniforms.uWear = { value: tex };
       sh.uniforms.uWearK = { value: wear };
+      if (U.mudMap) {
+        sh.uniforms.uMudMap = U.mudMap;
+        sh.uniforms.uMudBox = U.mudBox;
+        sh.defines = Object.assign(sh.defines || {}, { MUD_MAP: 1 });
+      }
       if (U.wh) {
         sh.uniforms.uWh = U.wh;
         sh.uniforms.uWhN = U.whN;
@@ -87,7 +92,7 @@ float drNoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
         .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet, uWearK;\nuniform vec3 uMudCol;\nuniform sampler2D uWear;\n#ifdef MUD_WHEELS\nuniform vec3 uWh[8];\nuniform int uWhN;\nuniform float uWhR;\n#endif\n' + NOISE_GLSL +
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBP;\nvarying vec3 vBN;\nuniform float uMud, uMudLo, uMudHi, uMudK, uMudWet, uWearK;\nuniform vec3 uMudCol;\nuniform sampler2D uWear;\n#ifdef MUD_MAP\nuniform sampler2D uMudMap;\nuniform vec4 uMudBox;\n#endif\n#ifdef MUD_WHEELS\nuniform vec3 uWh[8];\nuniform int uWhN;\nuniform float uWhR;\n#endif\n' + NOISE_GLSL +
           `vec3 wearTri(float sc){ vec3 bw = abs(normalize(vBN)); bw = pow(bw, vec3(4.0)); bw /= (bw.x + bw.y + bw.z + 1e-4);
   return texture2D(uWear, vBP.zy * sc).rgb * bw.x + texture2D(uWear, vBP.xz * sc).rgb * bw.y + texture2D(uWear, vBP.xy * sc).rgb * bw.z; }`)
         .replace(
@@ -126,13 +131,24 @@ mudK = max(mudK, splat * 0.95);
 #endif
 // flung mud sticks to the sides and the undersides more than to the tops
 mudK *= mix(1.0, 0.4, smoothstep(0.55, 0.95, vBN.y));
-diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.3*uMudWet), mudK);`
+float mudWet = uMudWet;
+#ifdef MUD_MAP
+{
+  // where this truck's own tyres have thrown mud: side view, left half then right half
+  vec2 muv = vec2((vBP.z - uMudBox.x) / uMudBox.y, clamp((vBP.y - uMudBox.z) / uMudBox.w, 0.0, 1.0) * 0.5 + (vBP.x >= 0.0 ? 0.5 : 0.0));
+  vec3 mm = texture2D(uMudMap, muv).rgb;
+  float mk = smoothstep(0.12, 0.55, mm.r + (mN - 0.5) * 0.3 + (drNoise(vBP * 31.0) - 0.5) * 0.25) * mix(1.0, 0.5, smoothstep(0.6, 0.95, vBN.y));
+  mudK = max(mudK, mk);
+  mudWet = max(mudWet, mm.g * mk);
+}
+#endif
+diffuseColor.rgb = mix(diffuseColor.rgb, uMudCol*(0.7+0.6*mN)*(1.0 - 0.35*mudWet), mudK);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor + (wT.r - 0.5) * 0.12 * uWearK + wScr * 0.25 + wGrime * 0.2, 0.03, 1.0);
-roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMudWet), mudK);`
+roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudWet), mudK);`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -149,7 +165,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
 }`
         );
     };
-    mat.customProgramCacheKey = () => 'mud' + (strength || 1) + '_' + wear + (U.wh ? 'w' : '');
+    mat.customProgramCacheKey = () => 'mud' + (strength || 1) + '_' + wear + (U.wh ? 'w' : '') + (U.mudMap ? 'm' : '');
     return mat;
   };
 
@@ -1230,6 +1246,76 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
   };
 
   // ---------------------------------------------------------------- model assembly
+  // A truck's own mud: a little canvas seen from the side (top half left, bottom half right).
+  // Splats are painted where the tyres throw mud, run down in drips, dry from dark and glossy to
+  // pale and dull, and wash off below the waterline.
+  function mudMap(spec, U) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, 256, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.NoColorSpace;
+    const L = spec.size[2] * 1.12,
+      y0 = -0.95,
+      yh = spec.size[1] + 1.1;
+    U.mudMap = { value: tex };
+    U.mudBox = { value: new THREE.Vector4(-L / 2, L, y0, yh) };
+    const M = { c, x, tex, L, y0, yh, dirty: false, dryT: 0 };
+    // vehicle-frame point to canvas pixels
+    M.px = (z, y, left) => [((z + L / 2) / L) * 256, 64 * (1 - (y - y0) / yh) + (left ? 0 : 64)];
+    M.splat = (z, y, left, size, amt) => {
+      const [px, py] = M.px(z, y, left);
+      const r = Math.max(1.5, size * 22);
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(255,255,0,${Math.min(1, amt)})`);
+      g.addColorStop(0.6, `rgba(200,255,0,${Math.min(1, amt) * 0.6})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      x.globalCompositeOperation = 'lighter';
+      x.fillStyle = g;
+      x.beginPath();
+      x.ellipse(px, py, r * (0.8 + Math.random() * 0.6), r * (0.6 + Math.random() * 0.5), Math.random() * 3, 0, Math.PI * 2);
+      x.fill();
+      // a heavy splat runs: a drip down the panel
+      if (amt > 0.5 && Math.random() < 0.5) {
+        x.fillStyle = `rgba(150,220,0,${0.5 * amt})`;
+        x.fillRect(px - 0.8, py, 1.6, r * (1 + Math.random() * 2.5));
+      }
+      x.globalCompositeOperation = 'source-over';
+      M.dirty = true;
+    };
+    // drying: wetness (green) fades, the mud stays
+    M.dry = (k) => {
+      x.globalCompositeOperation = 'multiply';
+      x.fillStyle = `rgb(255,${Math.round(255 * (1 - k))},255)`;
+      x.fillRect(0, 0, 256, 128);
+      x.globalCompositeOperation = 'source-over';
+      M.dirty = true;
+    };
+    // water washes the panels below the waterline
+    M.wash = (y, k) => {
+      for (const left of [true, false]) {
+        const [, py] = M.px(0, y, left);
+        const top = left ? 0 : 64;
+        x.fillStyle = `rgba(0,0,0,${k})`;
+        x.fillRect(0, py, 256, top + 64 - py);
+      }
+      M.dirty = true;
+    };
+    M.clear = () => {
+      x.fillStyle = '#000';
+      x.fillRect(0, 0, 256, 128);
+      M.dirty = true;
+    };
+    M.flush = () => {
+      if (M.dirty) tex.needsUpdate = true;
+      M.dirty = false;
+    };
+    return M;
+  }
+
   // where the tyres sit (vehicle frame, at rest): the body mud collects around them
   function wheelUniforms(spec, U) {
     const wh = [];
@@ -1349,6 +1435,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const body = new THREE.Group();
     group.add(body);
     const U = wheelUniforms(spec, { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } });
+    const MM = mudMap(spec, U);
     const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const hm = hareMaterials(look, U, WU);
     const bm = makeMats(look, U);
@@ -1435,6 +1522,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
       group,
       body,
       driverG,
+      mudMap: MM,
       wheels,
       axles: [],
       links: [],
@@ -1537,6 +1625,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const body = new THREE.Group();
     group.add(body);
     const U = wheelUniforms(spec, { mud: { value: 0.1 }, lo: { value: -0.7 }, hi: { value: spec.size[1] * 0.85 }, col: { value: DR.col(0x3b2e21) }, wet: { value: 0 } });
+    const MM = mudMap(spec, U);
     const WU = { mud: { value: 0.1 }, lo: { value: -spec.wheelR }, hi: { value: spec.wheelR }, col: U.col, wet: U.wet };
     const mats = makeMats(look, U);
     const ctx = { body, mats };
@@ -1816,6 +1905,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
       group,
       body,
       driverG,
+      mudMap: MM,
       wheels,
       axles,
       links,

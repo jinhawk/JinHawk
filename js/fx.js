@@ -280,6 +280,232 @@
   }
   DR.MudClods = MudClods;
 
+  // Tyre tracks: a ribbon laid behind every wheel with its tread pattern pressed in, coloured by
+  // the ground under it (dark and wet in mud, crushed green on grass, sandy grooves in sand, packed
+  // white in snow). Rock only shows rubber when a tyre spins. Old marks fade away.
+  const TREADS = { mt: 0, at: 1, ag: 2, ball: 3 };
+  function treadTexture() {
+    const W = 512,
+      H = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const x = c.getContext('2d');
+    x.clearRect(0, 0, W, H);
+    for (let s = 0; s < 4; s++) {
+      const x0 = s * 128;
+      // the whole footprint is pressed a little, the lugs much more
+      x.fillStyle = 'rgba(255,255,255,0.42)';
+      x.fillRect(x0 + 5, 0, 118, H);
+      x.fillStyle = '#fff';
+      if (s === 0) {
+        // mud-terrain: deep chevrons
+        for (let y = -40; y < H + 40; y += 32)
+          for (const sd of [-1, 1]) {
+            x.beginPath();
+            const cx = x0 + 64;
+            x.moveTo(cx + sd * 4, y);
+            x.lineTo(cx + sd * 58, y + 15);
+            x.lineTo(cx + sd * 58, y + 28);
+            x.lineTo(cx + sd * 4, y + 13);
+            x.closePath();
+            x.fill();
+          }
+      } else if (s === 1) {
+        // all-terrain: staggered blocks with sipes
+        for (let y = 0; y < H; y += 21)
+          for (let i = 0; i < 4; i++) {
+            const o = (Math.floor(y / 21) % 2) * 12;
+            x.fillRect(x0 + 8 + i * 29 + o, y + 3, 21, 14);
+          }
+      } else if (s === 2) {
+        // tractor: long diagonal bars
+        for (let y = -64; y < H + 64; y += 42)
+          for (const sd of [-1, 1]) {
+            x.save();
+            x.translate(x0 + 64, y + (sd > 0 ? 0 : 21));
+            x.rotate(sd * 0.6);
+            x.fillRect(sd > 0 ? 2 : -60, -7, 58, 14);
+            x.restore();
+          }
+      } else {
+        // balloon tyres: shallow ribs
+        for (let y = 0; y < H; y += 11) x.fillRect(x0 + 10, y, 108, 5);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  }
+  class TyreTracks {
+    constructor(scene, n) {
+      this.n = n;
+      this.pos = new Float32Array(n * 12);
+      this.col = new Float32Array(n * 16);
+      this.uv = new Float32Array(n * 8);
+      this.birth = new Float32Array(n).fill(-1e9);
+      this.base = new Float32Array(n);
+      const idx = new Uint32Array(n * 6);
+      for (let i = 0; i < n; i++) {
+        const v = i * 4,
+          o = i * 6;
+        idx[o] = v;
+        idx[o + 1] = v + 2;
+        idx[o + 2] = v + 1;
+        idx[o + 3] = v + 1;
+        idx[o + 4] = v + 2;
+        idx[o + 5] = v + 3;
+      }
+      for (let i = 0; i < n * 12; i += 3) this.pos[i + 1] = -999;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(384, 40, 384), 2000);
+      this.mat = new THREE.MeshLambertMaterial({ map: treadTexture(), vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+      this.mesh = new THREE.Mesh(g, this.mat);
+      this.mesh.frustumCulled = false;
+      this.mesh.renderOrder = 1;
+      this.mesh.receiveShadow = true;
+      scene.add(this.mesh);
+      this.next = 0;
+      this.time = 0;
+      this.fadeT = 0;
+      this.dirty = false;
+    }
+    // the colour and strength a tyre leaves on each kind of ground (linear rgb, alpha)
+    markFor(w) {
+      const M = DR.MAT;
+      if (w.water) return null;
+      switch (w.mat) {
+        case M.MUD:
+        case M.DEEP:
+          return [0.045, 0.034, 0.024, 0.88];
+        case M.DIRT:
+          return [0.12, 0.085, 0.055, 0.62];
+        case M.GRASS:
+        case M.MOSS:
+          return [0.05, 0.065, 0.025, 0.55];
+        case M.SAND:
+          return [0.36, 0.22, 0.12, 0.55];
+        case M.SNOW:
+          return [0.52, 0.56, 0.6, 0.65];
+        case M.GRAVEL:
+          return [0.09, 0.08, 0.065, 0.3];
+        default:
+          return Math.abs(w.slip) > 2.5 ? [0.02, 0.02, 0.02, 0.35] : null;
+      }
+    }
+    lay(w, style, T) {
+      const mk = this.markFor(w);
+      const half = (w.wid || 0.3) * 0.5;
+      const cx = w.cp.x,
+        cz = w.cp.z;
+      const sx = w.side.x,
+        sz = w.side.z;
+      const t = w._tk || (w._tk = { lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0, cx: 0, cz: 0, d: 0, on: false });
+      const lx = cx + sx * half,
+        lz = cz + sz * half,
+        rx = cx - sx * half,
+        rz = cz - sz * half;
+      const moved = Math.hypot(cx - t.cx, cz - t.cz);
+      if (!t.on || moved > 3 || !mk) {
+        t.on = !!mk;
+        t.lx = lx;
+        t.lz = lz;
+        t.rx = rx;
+        t.rz = rz;
+        t.ly = T.height(lx, lz) + 0.025;
+        t.ry = T.height(rx, rz) + 0.025;
+        t.cx = cx;
+        t.cz = cz;
+        return;
+      }
+      if (moved < 0.22) return;
+      const ly = T.height(lx, lz) + 0.025,
+        ry = T.height(rx, rz) + 0.025;
+      const i = this.next;
+      this.next = (this.next + 1) % this.n;
+      const P = this.pos,
+        o = i * 12;
+      P[o] = t.lx;
+      P[o + 1] = t.ly;
+      P[o + 2] = t.lz;
+      P[o + 3] = t.rx;
+      P[o + 4] = t.ry;
+      P[o + 5] = t.rz;
+      P[o + 6] = lx;
+      P[o + 7] = ly;
+      P[o + 8] = lz;
+      P[o + 9] = rx;
+      P[o + 10] = ry;
+      P[o + 11] = rz;
+      const u0 = (style * 128 + 5) / 512,
+        u1 = (style * 128 + 123) / 512;
+      const v0 = t.d / 1.7;
+      t.d += moved;
+      const v1 = t.d / 1.7;
+      const U = this.uv,
+        q = i * 8;
+      U[q] = u0;
+      U[q + 1] = v0;
+      U[q + 2] = u1;
+      U[q + 3] = v0;
+      U[q + 4] = u0;
+      U[q + 5] = v1;
+      U[q + 6] = u1;
+      U[q + 7] = v1;
+      // a heavily loaded or spinning tyre presses deeper and darker
+      const k = Math.min(1, mk[3] * (0.85 + Math.min(0.3, Math.abs(w.slip) * 0.06)));
+      const C = this.col,
+        c = i * 16;
+      for (let j = 0; j < 4; j++) {
+        C[c + j * 4] = mk[0];
+        C[c + j * 4 + 1] = mk[1];
+        C[c + j * 4 + 2] = mk[2];
+        C[c + j * 4 + 3] = k;
+      }
+      this.birth[i] = this.time;
+      this.base[i] = k;
+      t.lx = lx;
+      t.ly = ly;
+      t.lz = lz;
+      t.rx = rx;
+      t.ry = ry;
+      t.rz = rz;
+      t.cx = cx;
+      t.cz = cz;
+      this.dirty = true;
+    }
+    update(dt) {
+      this.time += dt;
+      this.fadeT -= dt;
+      if (this.fadeT <= 0) {
+        // marks fade over a few minutes
+        this.fadeT = 0.5;
+        const C = this.col;
+        for (let i = 0; i < this.n; i++) {
+          const age = this.time - this.birth[i];
+          if (age > 400) continue;
+          const a = this.base[i] * (1 - DR.smooth(150, 380, age));
+          for (let j = 0; j < 4; j++) C[i * 16 + j * 4 + 3] = a;
+        }
+        this.dirty = true;
+      }
+      if (this.dirty) {
+        const g = this.mesh.geometry;
+        g.attributes.position.needsUpdate = true;
+        g.attributes.color.needsUpdate = true;
+        g.attributes.uv.needsUpdate = true;
+        this.dirty = false;
+      }
+    }
+  }
+  TyreTracks.TREADS = TREADS;
+  DR.TyreTracks = TyreTracks;
+
   class Rope {
     constructor(scene) {
       const g = new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true);

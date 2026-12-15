@@ -698,7 +698,10 @@
       const vF = this.vel.dot(fwd);
       this.speedF = vF;
       const off = !!ctl.off;
+      // working the wheel side to side in the slop lets the tyre shoulders find fresh grip
+      const sv0 = this.steerVal || 0;
       this.steerVal = DR.approach(this.steerVal, ctl.steer, (Math.abs(ctl.steer) < Math.abs(this.steerVal) ? 3.2 : 2.2) * dt);
+      this.wiggle = DR.approach(this.wiggle || 0, DR.clamp((Math.abs(this.steerVal - sv0) / dt) * 0.35, 0, 1), dt * 1.5);
       const maxA = (sp.maxSteer / (1 + Math.abs(vF) * 0.055)) * (this.diff ? 0.62 : 1);
       const steerAngle = -this.steerVal * maxA;
       let dir = 1,
@@ -850,7 +853,7 @@
         w.water = cpy < W.waterAt(kx, kz) - 0.05;
         const soft = w.mat === DR.MAT.MUD || w.mat === DR.MAT.DEEP;
         let mu = mp.mu * sp.grip;
-        if (soft) mu *= sp.mudGrip;
+        if (soft) mu *= sp.mudGrip * (1 + 0.12 * (this.wiggle || 0));
         if (w.water) mu *= 0.88;
         mu *= 1 - rain * RAIN_MU[w.mat];
         mu *= 1 - 0.24 * w.clog;

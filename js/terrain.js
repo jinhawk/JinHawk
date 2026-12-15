@@ -9,8 +9,8 @@
   DR.MATP = [
     { name: 'Grass', mu: 0.78, bear: 70, depth: 0.07, crr: 0.035, wet: 0.0, c1: 0x5b6236, c2: 0x4d522e },
     { name: 'Dirt road', mu: 0.86, bear: 90, depth: 0.12, crr: 0.02, wet: 0.12, c1: 0x76664f, c2: 0x645541 },
-    { name: 'Mud', mu: 0.56, bear: 30, depth: 0.32, crr: 0.06, wet: 0.62, c1: 0x463a2b, c2: 0x3c3125 },
-    { name: 'Deep mud', mu: 0.46, bear: 17, depth: 0.5, crr: 0.09, wet: 0.92, c1: 0x342a1f, c2: 0x2c241a },
+    { name: 'Mud', mu: 0.56, bear: 27, depth: 0.36, crr: 0.066, wet: 0.62, c1: 0x463a2b, c2: 0x3c3125 },
+    { name: 'Deep mud', mu: 0.46, bear: 15, depth: 0.56, crr: 0.1, wet: 0.92, c1: 0x342a1f, c2: 0x2c241a },
     { name: 'Rock', mu: 0.9, bear: 1e9, depth: 0.0, crr: 0.015, wet: 0.0, c1: 0x7a7872, c2: 0x63625d },
     { name: 'Gravel', mu: 0.8, bear: 130, depth: 0.04, crr: 0.025, wet: 0.2, c1: 0x767060, c2: 0x615b4d },
     { name: 'Moss', mu: 0.72, bear: 55, depth: 0.09, crr: 0.04, wet: 0.1, c1: 0x46532d, c2: 0x544f2e },

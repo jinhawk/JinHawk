@@ -376,6 +376,7 @@
       this.buildFleet();
       this.particles = new DR.Particles(this.scene, 2000);
       this.clods = new DR.MudClods(this.scene, this.qName === 'high' ? 420 : this.qName === 'medium' ? 260 : 150, W);
+      this.tracks = new DR.TyreTracks(this.scene, this.qName === 'high' ? 4000 : this.qName === 'medium' ? 2800 : 1500);
       this.rope = new DR.Rope(this.scene);
       this.cam = new CamCtl(this.camera, W);
       this.cam.yaw = 2.3;
@@ -634,6 +635,14 @@
       this.rebuildModel(v);
       this.save();
       this.menu.render();
+    }
+    // which tread pattern a truck's tyres press into the ground
+    treadOf(v) {
+      const T = DR.TyreTracks.TREADS;
+      if (v.spec.tyreType) return T[v.spec.tyreType] !== undefined ? T[v.spec.tyreType] : T.mt;
+      if (v.id === 'otter') return T.ball;
+      if (v.id === 'beaver') return T.ag;
+      return v.id === 'hare' || v.up.tires ? T.mt : T.at;
     }
     setTarget(id) {
       this.goal = id;
@@ -1063,6 +1072,7 @@
         v.mud = 0.02;
         v.flooded = 0;
         for (const w of v.wheels) w.clog = 0;
+        if (v.model.mudMap) v.model.mudMap.clear();
         this.hud.toast(`Repaired, refuelled and hosed down${cost ? ' · ' + DR.fmtMoney(cost) : ''}`, 'good');
       } else if (a.id === 'refuel') {
         const cost = P.spend(this.serviceCost(v, false));
@@ -1311,6 +1321,15 @@
           if (soft) splash += Math.min(1, sl * 0.12);
           const snow = w.mat === M.SNOW;
           const mudCol = () => (snow ? 0xe8eae8 : soft ? (Math.random() < 0.5 ? 0x251d15 : 0x31271d) : 0x4c4034);
+          // the tyre throws mud up its own side of the truck: arch, sill and the panels behind it
+          const MMp = v.model.mudMap;
+          if (MMp && (soft || w.mat === M.DIRT || w.mat === M.SAND) && Math.random() < dt * (soft ? 26 : 7) * Math.min(1.6, (Math.abs(w.slip) + spd) * 0.22)) {
+            const back = (w.omega >= 0 ? 1 : -1) * (spd > 0.5 || Math.abs(w.slip) > 1 ? 1 : 0);
+            const zz = w.z - back * w.r * (0.2 + Math.random() * 1.9);
+            const hi = Math.random() < 0.25;
+            const yy = w.y - w.s + w.r * (hi ? 0.8 + Math.random() * 2.2 : Math.random() * 1.5 - 0.5);
+            MMp.splat(zz, yy, w.left, hi ? 0.06 + Math.random() * 0.12 : 0.14 + Math.random() * 0.32 + (w.clog || 0) * 0.2, soft ? 0.3 + Math.random() * 0.55 : 0.18);
+          }
           // proper lumps: lit 3D clods leave the top of a spinning tyre and land as splats
           if (soft || w.mat === M.DIRT) {
             const ca = amt * (soft ? 0.45 : 0.15);
@@ -1443,6 +1462,33 @@
       const splash = run ? this.effects(dt, v) : 0;
       this.particles.update(dt, this.T);
       this.clods.update(dt, this.T);
+      // truck mud: dries over a couple of minutes, washes off in deep water
+      for (const o of this.fleet) {
+        const MMq = o.model.mudMap;
+        if (!MMq || (!o.awake && o !== v && !MMq.dirty)) continue;
+        MMq.dryT -= dt;
+        if (MMq.dryT <= 0) {
+          MMq.dryT = 1;
+          MMq.dry(0.012 * (DR.weather.rain > 0.3 ? 0 : 1));
+          if (o.submerged > 0.02) MMq.wash(this.W.waterAt(o.pos.x, o.pos.z) - o.pos.y, 0.25);
+          else if (DR.weather.rain > 0.5) MMq.wash(3, 0.02);
+        }
+        MMq.flushT = (MMq.flushT || 0) - dt;
+        if (MMq.flushT <= 0) {
+          MMq.flushT = 0.12;
+          MMq.flush();
+        }
+      }
+      // every truck that moves leaves its tread in the ground
+      for (const o of this.fleet) {
+        if (!o.awake && o !== v) continue;
+        const tread = this.treadOf(o);
+        for (const w of o.wheels) {
+          if (w.grounded) this.tracks.lay(w, tread, this.T);
+          else if (w._tk) w._tk.on = false;
+        }
+      }
+      this.tracks.update(dt);
       this.scenery.setWeather(this.weather.rain, this.weather.wet);
       this.scenery.update(dt, this.camera, v.model.group.position);
       this.hud.tick(dt);
