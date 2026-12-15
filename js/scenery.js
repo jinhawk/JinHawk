@@ -46,30 +46,62 @@
     return g;
   }
 
+  // weathered boulders: rounded, a little flattened, settled on a flat underside. Smooth
+  // normals (averaged where the icosphere's faces meet) so they read as worn stone, not crystals.
+  function smoothNormals(geo) {
+    const P = geo.attributes.position,
+      N = geo.attributes.normal;
+    const acc = new Map();
+    const key = (i) => `${Math.round(P.getX(i) * 1e3)},${Math.round(P.getY(i) * 1e3)},${Math.round(P.getZ(i) * 1e3)}`;
+    for (let i = 0; i < P.count; i++) {
+      const k = key(i);
+      const a = acc.get(k) || [0, 0, 0];
+      a[0] += N.getX(i);
+      a[1] += N.getY(i);
+      a[2] += N.getZ(i);
+      acc.set(k, a);
+    }
+    for (let i = 0; i < P.count; i++) {
+      const a = acc.get(key(i));
+      const l = Math.hypot(a[0], a[1], a[2]) || 1;
+      N.setXYZ(i, a[0] / l, a[1] / l, a[2] / l);
+    }
+  }
   function rockTemplates() {
     const out = [];
     for (let v = 0; v < 3; v++) {
-      const geo = new THREE.IcosahedronGeometry(1, 1);
+      const geo = new THREE.IcosahedronGeometry(1, 2);
       const P = geo.attributes.position;
       const n = DR.makeNoise(50 + v);
       for (let i = 0; i < P.count; i++) {
         const x = P.getX(i),
           y = P.getY(i),
           z = P.getZ(i);
-        const d = 1 + n(x * 1.3 + v, z * 1.3 + y) * 0.28;
-        P.setXYZ(i, x * d * 1.2, y * d * 0.75, z * d);
+        const d = 1 + n(x * 0.9 + v * 3, z * 0.9 + y * 0.8) * 0.22 + n(x * 2.6, z * 2.6 + y * 2) * 0.05;
+        let yy = y * d * (0.62 + v * 0.06);
+        if (yy < -0.3) yy = -0.3 + (yy + 0.3) * 0.25;
+        P.setXYZ(i, x * d * (1.15 + v * 0.1), yy, z * d);
       }
       geo.computeVertexNormals();
+      smoothNormals(geo);
       const N = geo.attributes.normal;
       const col = new Float32Array(P.count * 3);
-      const stone = DR.col(0x77766f),
-        moss = DR.col(0x55603a);
+      const stone = DR.col(0x8e8b83),
+        dark = DR.col(0x5f5d58),
+        moss = DR.col(0x5d6a3c);
       for (let i = 0; i < P.count; i++) {
-        const k = DR.smooth(0.45, 0.85, N.getY(i));
-        const s = 0.8 + DR.hash2(i, v) * 0.3;
-        col[i * 3] = DR.lerp(stone.r, moss.r, k) * s;
-        col[i * 3 + 1] = DR.lerp(stone.g, moss.g, k) * s;
-        col[i * 3 + 2] = DR.lerp(stone.b, moss.b, k) * s;
+        const x = P.getX(i),
+          y = P.getY(i),
+          z = P.getZ(i);
+        const k = DR.smooth(0.55, 0.9, N.getY(i)) * (0.55 + 0.45 * n(x * 3 + 7, z * 3 - y));
+        // darker in the cracks and the shaded underside
+        const cr = DR.smooth(0.35, -0.2, n(x * 5.1 + y * 3, z * 5.1)) * 0.5 + DR.smooth(0.0, -0.3, y) * 0.35;
+        const s = 0.9 + DR.hash2(i, v) * 0.12;
+        for (let c = 0; c < 3; c++) {
+          const base = ['r', 'g', 'b'][c];
+          const st = stone[base] + (dark[base] - stone[base]) * cr;
+          col[i * 3 + c] = (st + (moss[base] - st) * k) * s;
+        }
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       out.push(geo);
@@ -409,13 +441,25 @@
       mesh.castShadow = mesh.receiveShadow = this.q.shadows;
       scene.add(mesh);
       // signs
-      const sign = (text, x, y, z, ry, w) => {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.25), new THREE.MeshLambertMaterial({ map: signTexture(text, 512, 128) }));
+      const postMat = new THREE.MeshLambertMaterial({ color: 0x5a4632 });
+      const sign = (text, x, y, z, ry, w, gy) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.25), new THREE.MeshLambertMaterial({ map: signTexture(text, 512, 128), side: gy !== undefined ? THREE.DoubleSide : THREE.FrontSide }));
         m.position.set(x, y, z);
         m.rotation.y = ry;
         scene.add(m);
+        // a free-standing board gets two posts down to the ground
+        if (gy !== undefined) {
+          const hgt = y + w * 0.125 - gy + 0.3;
+          for (const sd of [-1, 1]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, hgt, 0.12), postMat);
+            post.position.set(x + Math.cos(ry) * sd * w * 0.4, gy + hgt / 2 - 0.3, z - Math.sin(ry) * sd * w * 0.4);
+            post.rotation.y = ry;
+            post.castShadow = true;
+            scene.add(post);
+          }
+        }
       };
-      for (const sg of W.signs) sign(sg.text, sg.x, sg.y, sg.z, sg.ry, sg.w);
+      for (const sg of W.signs) sign(sg.text, sg.x, sg.y, sg.z, sg.ry, sg.w, sg.gy);
       // zone beacons
       const beam = beamTexture();
       for (const l of W.locations) {

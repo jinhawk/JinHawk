@@ -251,9 +251,9 @@
       for (const t of W.trees) ctx.fillRect(t.x - 1.2, t.z - 1.2, 2.4, 2.4);
       ctx.lineCap = ctx.lineJoin = 'round';
       for (const road of W.roads) {
-        ctx.strokeStyle = road.type === 1 ? 'rgba(232,212,170,0.85)' : road.type === 3 ? 'rgba(210,205,190,0.85)' : 'rgba(232,212,170,0.55)';
-        ctx.lineWidth = road.type === 1 ? 4.2 : 3;
-        ctx.setLineDash(road.type === 2 ? [6, 4] : []);
+        ctx.strokeStyle = road.type === 1 ? 'rgba(232,212,170,0.85)' : road.type === 3 ? 'rgba(210,205,190,0.85)' : road.type === 4 ? 'rgba(238,146,104,0.92)' : 'rgba(232,212,170,0.55)';
+        ctx.lineWidth = road.type === 1 ? 4.2 : road.type === 4 ? 2.6 : 3;
+        ctx.setLineDash(road.type === 2 ? [6, 4] : road.type === 4 ? [3, 3] : []);
         ctx.beginPath();
         road.path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)));
         ctx.stroke();

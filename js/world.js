@@ -58,7 +58,12 @@
       { id: 'R11', type: 2, pts: [[90, 330], [72, 270], [56, 210], [58, 150]] },
       { id: 'R12', type: 2, pts: [[680, 600], [668, 660], [634, 712], [570, 724], [500, 720], [436, 696], [360, 650]] },
       { id: 'R13', type: 2, ford: 1.0, pts: [[680, 600], [692, 540], [688, 482], [672, 412], [652, 334], [620, 260]] },
+      // Eagle ledge: a single-track shelf cut into the face above Upper cut, two tight hairpins
+      // with a long drop on the open side, then a rocky ridge traverse to the radio mast
+      { id: 'R14', type: 4, name: 'Eagle ledge', pts: [[330, 200], [352, 194], [384, 185], [403, 176], [398, 162], [350, 157], [302, 149], [279, 142], [283, 128], [330, 126], [376, 122], [402, 117], [426, 112], [446, 111], [468, 107], MAST] },
     ],
+    // trail stretches strewn with rock steps (whole road)
+    rocky: ['R10', 'R11'],
     // deep bogs: some sit right across the roads
     bogs: [
       [519, 500, 11], [240, 248, 10], [488, 274, 11], [651, 686, 12], [535, 722, 11], [468, 708, 10], [236, 622, 9], [668, 440, 10],
@@ -121,6 +126,7 @@
         ['Raising hills', () => this.genBase()],
         ['Clearing yards', () => this.genPads()],
         ['Laying soil and rock', () => this.genMaterials()],
+        ['Weathering rock domes', () => this.genDomes()],
         ['Cutting logging roads', () => this.genRoads()],
         ['Soaking the mud', () => this.genMud()],
         ['Filling the ponds', () => this.genPonds()],
@@ -458,6 +464,73 @@
       }
     }
 
+    // rounded rock: an elliptical dome stamped onto the ground (heading ang from +z towards +x)
+    bump(x, z, ra, rb, ang, ht, pw) {
+      const T = this.T,
+        S = T.S,
+        H = T.H;
+      const R = Math.max(ra, rb);
+      const sa = Math.sin(ang),
+        ca = Math.cos(ang);
+      const i0 = Math.max(0, Math.floor((x - R) / CELL)),
+        i1 = Math.min(T.N, Math.ceil((x + R) / CELL));
+      const j0 = Math.max(0, Math.floor((z - R) / CELL)),
+        j1 = Math.min(T.N, Math.ceil((z + R) / CELL));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const dx = i * CELL - x,
+            dz = j * CELL - z;
+          const u = (dx * sa + dz * ca) / ra,
+            v = (dx * ca - dz * sa) / rb;
+          const d2 = u * u + v * v;
+          if (d2 >= 1) continue;
+          const k = j * S + i;
+          H[k] += ht * Math.pow(1 - d2, pw);
+          if (d2 < 0.8) T.mat[k] = M.ROCK;
+        }
+    }
+
+    // Rounded outcrops: weathered granite domes on the mountains and steep slopes, a scatter in
+    // the hills. Roads cut through them later, leaving rock walls beside the track.
+    genDomes() {
+      const T = this.T,
+        S = T.S,
+        H = T.H,
+        n = this.noise2;
+      const r = DR.rng(this.seed + 77);
+      const G = this.CG;
+      const nearLoc = (x, z) => this.locations.some((l) => Math.hypot(x - l.x, z - l.z) < l.pad + 10);
+      const step = 7;
+      let count = 0;
+      for (let gz = 1; gz < SIZE / step - 1; gz++)
+        for (let gx = 1; gx < SIZE / step - 1; gx++) {
+          const x = (gx + r()) * step,
+            z = (gz + r()) * step;
+          const a = r(),
+            b = r(),
+            c = r(),
+            e = r();
+          const mc = this.mountC[Math.round(z / 2) * G + Math.round(x / 2)] || 0;
+          const k = Math.round(z / CELL) * S + Math.round(x / CELL);
+          const sl = Math.hypot(H[k + 2] - H[k - 2], H[k + 2 * S] - H[k - 2 * S]) / (4 * CELL);
+          let p = DR.smooth(5, 28, mc) * 0.5 + DR.smooth(0.45, 0.9, sl) * 0.25 + 0.004;
+          p *= 0.5 + Math.max(0, n(x / 55 + 7, z / 55 - 3) + 0.35);
+          if (a > p) continue;
+          if (nearLoc(x, z) || this.inField(x, z, 6)) continue;
+          if (this.riverDist(x, z) < this.riverW(x, z) + 7 || H[k] < WATER + 0.6 || this.lakeDist(x, z).d < 12) continue;
+          const rad = 1.8 + b * b * 6.5,
+            ht = rad * (0.2 + c * 0.32);
+          this.bump(x, z, rad * (1 + e * 0.7), rad, r() * Math.PI, ht, 0.7 + r() * 0.5);
+          // a smaller dome leaning on the big one, like the piles in weathered granite
+          if (rad > 4 && r() < 0.6) {
+            const an = r() * 6.283;
+            this.bump(x + Math.cos(an) * rad * 0.8, z + Math.sin(an) * rad * 0.8, rad * 0.55, rad * 0.45, r() * Math.PI, ht * 0.6, 0.8);
+          }
+          count++;
+        }
+      this.domeCount = count;
+    }
+
     genRoads() {
       const T = this.T,
         S = T.S,
@@ -474,13 +547,14 @@
       for (const road of PLAN.roads) {
         const pts = DR.samplePath(road.pts, 0.5);
         const main = road.type === 1,
-          mtn = road.type === 3;
+          mtn = road.type === 3,
+          ledge = road.type === 4;
         // narrower and steeper than a forestry road should be, and they follow the land more
-        const hw = main ? 2.05 : mtn ? 1.95 : 1.3,
-          R = main ? 6.0 : mtn ? 5.6 : 3.8,
-          win = main ? 30 : mtn ? 14 : 8,
-          grade = main ? 0.2 : mtn ? 0.24 : 0.36,
-          cut = main ? 5 : mtn ? 8 : 2.2;
+        const hw = main ? 2.05 : mtn ? 1.95 : ledge ? 1.75 : 1.3,
+          R = main ? 6.0 : mtn ? 5.6 : ledge ? 10 : 3.8,
+          win = main ? 30 : mtn ? 14 : ledge ? 9 : 8,
+          grade = main ? 0.2 : mtn ? 0.24 : ledge ? 0.25 : 0.36,
+          cut = main ? 5 : mtn ? 8 : ledge ? 12 : 2.2;
         const raw = pts.map((p) => T.height(p.x, p.z));
         const pre = new Float64Array(raw.length + 1);
         for (let i = 0; i < raw.length; i++) pre[i + 1] = pre[i] + raw[i];
@@ -551,7 +625,22 @@
           if (dR < w + 4) t = Math.max(t, WATER - (road.ford || 0.55));
           pts[i].h = t;
         }
-        this.roads.push({ id: road.id, type: road.type, path: pts, length: pts[pts.length - 1].s });
+        this.roads.push({ id: road.id, type: road.type, name: road.name, path: pts, length: pts[pts.length - 1].s });
+        // the ledge opens out on its hairpins so a truck can swing round without climbing the cut
+        const hwAt = new Float32Array(pts.length).fill(hw);
+        if (ledge) {
+          const look = 12;
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[Math.max(0, i - look)],
+              b = pts[Math.min(pts.length - 1, i + look)];
+            let da = Math.atan2(b.tx, b.tz) - Math.atan2(a.tx, a.tz);
+            while (da > Math.PI) da -= 2 * Math.PI;
+            while (da < -Math.PI) da += 2 * Math.PI;
+            hwAt[i] = hw + DR.clamp((Math.abs(da) - 0.45) * 1.6, 0, 1.9);
+          }
+          // spread the widening a little along the road
+          for (let pass = 0; pass < 2; pass++) for (let i = 1; i < pts.length - 1; i++) hwAt[i] = Math.max(hwAt[i], (hwAt[i - 1] + hwAt[i + 1]) / 2 - 0.02);
+        }
         for (let pi = 0; pi < pts.length; pi++) {
           const p = pts[pi];
           const i0 = Math.max(0, Math.floor((p.x - R) / CELL)),
@@ -564,9 +653,15 @@
                 dz = j * CELL - p.z;
               const d = Math.sqrt(dx * dx + dz * dz);
               if (d > R) continue;
-              // trails give way to the main roads where they meet
-              const w = (1 - DR.smooth(hw, R, d) - d * 1e-4) * (road.type === 2 ? 0.97 : 1);
               const k = j * S + i;
+              // trails give way to the main roads where they meet. The ledge is a shelf: its cut
+              // wall and the drop below it are only as wide as the height they have to make up
+              let w;
+              if (ledge) {
+                const hp = hwAt[pi];
+                const bw = DR.clamp(Math.abs(H[k] - p.h) * 0.62, 1.3, R - hp);
+                w = 1 - DR.smooth(hp, hp + bw, d) - d * 1e-4;
+              } else w = (1 - DR.smooth(hw, R, d) - d * 1e-4) * (road.type === 2 ? 0.97 : 1);
               if (w > roadW[k]) {
                 roadW[k] = w;
                 roadH[k] = p.h;
@@ -613,9 +708,40 @@
           const i = k % S,
             j = (k / S) | 0;
           if (H[k] < WATER - 0.05) T.mat[k] = M.GRAVEL;
+          else if (roadT[k] === 4) T.mat[k] = n(i * 0.17, j * 0.17) > -0.25 ? M.ROCK : M.GRAVEL;
           else if (roadT[k] === 3) T.mat[k] = n(i * 0.13, j * 0.13) > 0.3 ? M.ROCK : M.GRAVEL;
           else if (main) T.mat[k] = M.DIRT;
           else T.mat[k] = n(i * 0.21, j * 0.21) > 0.05 ? M.ROCK : M.GRAVEL;
+        }
+      }
+      // the ledge's cut walls and the drop below it are bare rock
+      for (let k = S + 1; k < nT - S - 1; k++) {
+        if (roadT[k] !== 4 || roadW[k] > 0.6 || roadW[k] <= 0) continue;
+        const sl = Math.hypot(H[k + 1] - H[k - 1], H[k + S] - H[k - S]) / (2 * CELL);
+        if (sl > 0.75) T.mat[k] = M.ROCK;
+      }
+      // rock steps: rounded humps that the wheels climb one at a time, so the axles twist.
+      // Along the whole ledge, and on the rocky trails
+      const rr = DR.rng(this.seed + 91);
+      for (const road of this.roads) {
+        const ledge = road.type === 4;
+        if (!ledge && !PLAN.rocky.includes(road.id)) continue;
+        const L = road.length;
+        let next = 22;
+        for (const p of road.path) {
+          if (p.s < next || p.s > L - 22) continue;
+          next = p.s + (ledge ? 4.5 + rr() * 6 : 6 + rr() * 9);
+          if (rr() > (ledge ? 0.78 : 0.6)) continue;
+          // mostly under one wheel track; a step that reaches the middle is kept low enough
+          // for the axles to clear, so it twists the truck instead of beaching it
+          const lat = (rr() < 0.5 ? -1 : 1) * (0.4 + rr() * (ledge ? 0.8 : 0.6));
+          const rad = 0.75 + rr() * (ledge ? 1.0 : 0.8),
+            along = 1 + rr() * 0.6;
+          let ht = 0.12 + rr() * (ledge ? 0.28 : 0.18);
+          if (Math.abs(lat) < rad * 0.75) ht = Math.min(ht, 0.12 + (Math.abs(lat) / rad) * 0.2);
+          const cx = p.x - p.tz * lat,
+            cz = p.z + p.tx * lat;
+          this.bump(cx, cz, rad * along, rad, Math.atan2(p.tx, p.tz), ht, 1.5);
         }
       }
     }
@@ -650,7 +776,7 @@
       const nearLoc = (x, z) => this.locations.some((l) => Math.hypot(x - l.x, z - l.z) < l.pad + 14);
       this.pits = [];
       for (const road of this.roads) {
-        if (road.type === 3) continue;
+        if (road.type >= 3) continue;
         const trail = road.type === 2;
         let s = 26 + r() * 26;
         while (s < road.length - 30) {
@@ -719,7 +845,7 @@
       };
       for (const road of this.roads) {
         // the mountain road drains; puddles sit on the valley roads and trails
-        if (road.type === 3) continue;
+        if (road.type >= 3) continue;
         let s = 45 + r() * 40;
         const P = road.path;
         let i = 0;
@@ -871,6 +997,8 @@
           if (this.inField(x, z, 4)) continue;
           const dens = this.coarse(this.forestC, this.CG, 2, x, z);
           let p = (0.2 + 0.62 * dens) * (1 - 0.92 * DR.smooth(48, 80, this.mountH(x, z)));
+          const tsl = Math.hypot(T.height(x + 1, z) - T.height(x - 1, z), T.height(x, z + 1) - T.height(x, z - 1)) / 2;
+          p *= 1 - 0.85 * DR.smooth(0.75, 1.3, tsl);
           if (mi === M.ROCK) p *= 0.35;
           if (mi === M.MUD) p *= 0.45;
           if (rv > p) continue;
@@ -903,7 +1031,10 @@
           if (h < WATER - 0.6 || h < this.waterAt(x, z) || nearLoc(x, z, 2) || this.inField(x, z, 2)) continue;
           if (this.abandoned.some((q) => Math.hypot(x - q.x, z - q.z) < 8)) continue;
           const s = mi === M.ROCK ? 0.45 + b * 1.3 : 0.4 + b * 0.9;
-          const rock = { x, y: h - 0.3 * s, z, s, rot: c * 6.283, v: (b * 3) | 0 };
+          // on a slope a boulder settles into the hillside instead of perching on it
+          const bsl = Math.hypot(T.height(x + s, z) - T.height(x - s, z), T.height(x, z + s) - T.height(x, z - s)) / (2 * s);
+          if (bsl > 1.25) continue;
+          const rock = { x, y: h - (0.3 + Math.min(0.45, bsl * 0.45)) * s, z, s, rot: c * 6.283, v: (b * 3) | 0 };
           this.rocks.push(rock);
           if (s > 0.6) this.addCollider({ type: 1, x, y: h - 0.2 * s, z, r: s * 0.95 });
         }
@@ -1132,6 +1263,16 @@
         const l = this.loc[id],
           [text, x, y, z, ry, w] = SIGNS[id];
         this.signs.push({ text, x: l.x + x, y: l.y + y, z: l.z + z, ry, w });
+      }
+      // warning board where Eagle ledge leaves the yard
+      const ledge = this.roads.find((r) => r.type === 4);
+      if (ledge) {
+        const p = ledge.path.find((q) => q.s >= 26) || ledge.path[0];
+        const off = 3.4;
+        const x = p.x - p.tz * off,
+          z = p.z + p.tx * off;
+        const gy = this.T.height(x, z);
+        this.signs.push({ text: 'EAGLE LEDGE  4x4 ONLY', x, y: gy + 1.9, z, ry: Math.atan2(-p.tx, -p.tz), w: 4.2, gy });
       }
       const mill = this.loc.sawmill;
       this.pile = { x: mill.x - 14, y: mill.y + 0.6, z: mill.z + 12 };

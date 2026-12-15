@@ -19,6 +19,7 @@
     { id: 'c_otter', title: 'Buggy on the mountain', type: 'recover', veh: 'otter', to: 'garage', req: ['c_mast'], brief: 'A swamp buggy was left up by the radio mast. Bring it down to the depot.', reward: [1000, 320] },
     { id: 'c_planks', title: 'Planks for the village', type: 'deliver', kind: 'planks', n: 3, from: 'sawmill', to: 'farm', req: ['c_saw1'], brief: 'The village is rebuilding its barn. Fresh planks wait at the River mill.', reward: [2400, 420] },
     { id: 'c_camp', title: 'Feed the camp', type: 'deliver', kind: 'crates', n: 3, from: 'farm', to: 'lumber', req: ['c_planks'], brief: 'North camp is short of food. Take crates from the village across the river.', reward: [2200, 380] },
+    { id: 'c_ledge', title: 'Over Eagle ledge', type: 'deliver', kind: 'crates', n: 1, from: 'garage', to: 'relay', req: ['c_mast'], rank: 2, brief: 'The radio crew needs spares. Take a pallet up Eagle ledge from Upper cut: a shelf road one truck wide, two hairpins and a long drop. Low range, slowly.', reward: [2400, 620] },
     { id: 'c_mastfuel', title: 'Generator fuel', type: 'deliver', kind: 'barrels', n: 2, from: 'fuel', to: 'relay', req: ['c_mast'], rank: 3, brief: 'The radio mast generator is thirsty. Haul barrels up the switchbacks.', reward: [2800, 540] },
     { id: 'c_stone', title: 'Bunkhouse footings', type: 'deliver', kind: 'stone', n: 4, from: 'quarry', to: 'lumber', req: ['c_saw1'], rank: 3, brief: 'North camp is pouring footings for a new bunkhouse. Stone is heavy; take the west ford slowly.', reward: [3600, 600] },
     { id: 'c_bigsaw', title: 'Winter stock', type: 'deliver', kind: 'logs', n: 6, from: 'lumber', to: 'sawmill', req: ['c_saw1', 'c_stone'], rank: 4, brief: 'A big order: six loads of logs from North camp to the River mill before the snow.', reward: [5800, 950] },
@@ -31,6 +32,7 @@
     { id: 't_village', title: 'Village run', from: 'garage', to: 'farm', medals: [30, 40, 56], rank: 1 },
     { id: 't_kova', title: 'Kova crossing', from: 'fuel', to: 'lumber', medals: [36, 48, 66], rank: 2 },
     { id: 't_mast', title: 'Mast climb', from: 'lumber', to: 'relay', medals: [70, 92, 125], rank: 2 },
+    { id: 't_ledge', title: 'Eagle ledge', from: 'logyard', to: 'relay', medals: [80, 110, 150], rank: 2 },
   ];
   DR.MEDALS = ['Gold', 'Silver', 'Bronze'];
   const MEDAL_PAY = [[650, 160], [380, 100], [220, 60]];
