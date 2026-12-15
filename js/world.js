@@ -43,6 +43,8 @@
       { id: 'towerS', name: 'Hill lookout', x: 260, z: 520, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 14, sigma: 28, reveal: 200 },
       { id: 'towerW', name: 'West lookout', x: 58, z: 150, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 12, sigma: 26, reveal: 210 },
       { id: 'towerM', name: 'Ridge lookout', x: 470, z: 315, pad: 9, r: 7, icon: 'T', tower: true, scout: true, bump: 13, sigma: 28, reveal: 210 },
+      { id: 'outpost', name: 'Red Rock outpost', x: 645, z: 690, pad: 14, r: 9, icon: 'O', produces: 'stone', service: 'fuel' },
+      { id: 'towerD', name: 'Mesa lookout', x: 727, z: 700, pad: 8, r: 7, icon: 'T', tower: true, scout: true, bump: 0, sigma: 10, reveal: 190 },
     ],
     // type 1 logging road, 2 rough trail, 3 mountain road; ford: depth of the river crossing
     roads: [
@@ -57,21 +59,48 @@
       { id: 'R9', type: 2, pts: [[312, 662], [284, 604], [266, 560], [260, 520]] },
       { id: 'R10', type: 2, pts: [[398, 230], [412, 268], [440, 300], [470, 315]] },
       { id: 'R11', type: 2, pts: [[90, 330], [72, 270], [56, 210], [58, 150]] },
-      { id: 'R12', type: 2, pts: [[680, 600], [668, 660], [634, 712], [570, 724], [500, 720], [436, 696], [360, 650]] },
+      { id: 'R12', type: 2, pts: [[680, 600], [668, 660], [654, 680], [645, 690]] },
       { id: 'R13', type: 2, ford: 1.0, pts: [[680, 600], [692, 540], [688, 482], [672, 412], [652, 334], [620, 260]] },
       // Eagle ledge: a single-track shelf cut into the face above Upper cut, two tight hairpins
       // with a long drop on the open side, then a rocky ridge traverse to the radio mast
       { id: 'R14', type: 4, name: 'Eagle ledge', pts: [[330, 200], [352, 194], [384, 185], [403, 176], [398, 162], [350, 157], [302, 149], [279, 142], [283, 128], [330, 126], [376, 122], [402, 117], [426, 112], [446, 111], [468, 107], MAST] },
+      // Shore ford: from the outpost along the lake's sandstone shelf, then through the black fen
+      { id: 'R18', type: 2, lakeFord: 0.42, pts: [[645, 690], [628, 685], [612, 687], [597, 691], [582, 698], [566, 708], [538, 718], [500, 720], [436, 696], [360, 650]] },
+      // Narrows track: through the slot between two sandstone fins and up a shelf onto the mesa
+      { id: 'R17', type: 4, name: 'Narrows track', pts: [[645, 690], [662, 700], [680, 714], [697, 727], [715, 731], [738, 723], [747, 708], [741, 694], [727, 700]] },
       // the yard of Khan Bahadar Autos, with a way in from both valley roads
       { id: 'R15', type: 1, pts: [[410, 655], [407, 641], [406, 629]] },
       { id: 'R16', type: 1, pts: [[410, 655], [412, 670], [414, 684]] },
     ],
     // trail stretches strewn with rock steps (whole road)
     rocky: ['R10', 'R11'],
+    // swamps: x, z, radius along, radius across, heading. Shallow black water over deep mud,
+    // mossy hummocks, reeds and dead trees
+    swamps: [
+      [468, 706, 36, 19, 1.21],
+      [212, 428, 30, 22, 0.4],
+      [604, 392, 25, 15, 2.6],
+    ],
+    // a rock gate pinching a trail to one truck's width: road, distance along it, gap
+    gates: [['R11', 92, 3.4], ['R10', 58, 3.6]],
+    // Red Rock country: the south-east turns to sandstone benches, mesas and buttes around the
+    // lake's eastern shore. Ellipse: centre, radii.
+    desert: { x: 690, z: 728, rx: 152, rz: 98 },
+    // mesas and buttes: x, z, radius along, radius across, height, heading
+    mesas: [
+      [726, 700, 20, 13, 14, 0.5],
+      [752, 745, 24, 17, 15, -0.3],
+      [664, 745, 13, 9, 11, 0.25],
+      [671, 721, 15, 6, 12, 0.95],
+      [689, 707, 14, 6, 11, 0.95],
+      [622, 709, 4.6, 3.8, 13, 0.3],
+      [594, 703, 6, 4.5, 6, 0.8],
+      [710, 760, 6.5, 5, 14, 0.1],
+    ],
     // deep bogs: some sit right across the roads
     bogs: [
-      [519, 500, 11], [240, 248, 10], [488, 274, 11], [651, 686, 12], [535, 722, 11], [468, 708, 10], [236, 622, 9], [668, 440, 10],
-      [200, 420, 14], [420, 470, 15], [600, 380, 12], [300, 300, 12], [150, 460, 10], [720, 690, 12], [60, 520, 11],
+      [519, 500, 11], [240, 248, 10], [488, 274, 11], [236, 622, 9], [668, 440, 10],
+      [420, 470, 15], [300, 300, 12], [150, 460, 10], [60, 520, 11],
     ],
     // natural ponds: x, z, radius, depth
     ponds: [[330, 570, 9, 1.0], [230, 470, 8, 0.9], [705, 382, 11, 1.4], [400, 300, 10, 1.2], [160, 420, 9, 1.0], [250, 140, 12, 1.5]],
@@ -128,12 +157,14 @@
       return [
         ['Tracing the river', () => this.genRiverField()],
         ['Raising hills', () => this.genBase()],
+        ['Carving red rock country', () => this.genDesert()],
         ['Clearing yards', () => this.genPads()],
         ['Laying soil and rock', () => this.genMaterials()],
         ['Weathering rock domes', () => this.genDomes()],
         ['Cutting logging roads', () => this.genRoads()],
         ['Soaking the mud', () => this.genMud()],
         ['Filling the ponds', () => this.genPonds()],
+        ['Flooding the swamps', () => this.genSwamps()],
         ['Planting the taiga', () => this.genForest()],
         ['Building camps', () => this.genStructures()],
         ['Hiding supply caches', () => this.genCaches()],
@@ -283,6 +314,8 @@
         const flat = 1 - 0.65 * Math.exp(-((x - farm.x) ** 2 + (z - farm.z) ** 2) / (2 * 95 * 95));
         let mh = 0;
         for (const p of PLAN.mountains) mh += p.a * Math.exp(-((x - p.x) ** 2 + (z - p.z) ** 2) / (2 * p.s * p.s));
+        // the red rock country is a lower plateau: its mesas stand up from it instead
+        mh *= 1 - 0.78 * this.desertAt(x, z);
         if (mh > 2) {
           const mask = DR.smooth(10, 50, mh);
           const calm = DR.smooth(14, 60, segD(x, z));
@@ -378,6 +411,89 @@
       }
     }
 
+    // 0..1: how far into the red rock desert a point is (noisy edge)
+    desertAt(x, z) {
+      const D = PLAN.desert;
+      const e = Math.hypot((x - D.x) / D.rx, (z - D.z) / D.rz) + this.noise2(x / 37 + 11, z / 37 - 5) * 0.12;
+      return 1 - DR.smooth(0.82, 1.02, e);
+    }
+    // a mesa or butte at (x, z): 0 off it, 1 on its flat top, steps on the cliffs, a talus apron
+    mesaF(m, x, z) {
+      const [mx, mz, ra, rb, , hd] = m;
+      const dx = x - mx,
+        dz = z - mz;
+      const sa = Math.sin(hd),
+        ca = Math.cos(hd);
+      const u = (dx * sa + dz * ca) / ra,
+        v = (dx * ca - dz * sa) / rb;
+      const e = Math.hypot(u, v) * (1 + this.noise(x / 5.3 + mx, z / 5.3) * 0.09);
+      if (e >= 1.32) return 0;
+      if (e < 0.8) return 1;
+      if (e < 1) {
+        // three ledges down the cliff
+        const t = (1 - e) / 0.2;
+        const k = t * 3,
+          f = k - Math.floor(k);
+        return 0.16 + 0.84 * ((Math.floor(k) + DR.smooth(0.55, 0.95, f)) / 3);
+      }
+      const t = 1 - (e - 1) / 0.32;
+      return 0.16 * t * t;
+    }
+
+    // Red rock country: the hillside is stepped into sandstone benches with short cliffs, mesas
+    // and buttes stand on it, low dunes ripple the sand, and the lake's desert shore shelves out
+    // shallow over flat slabs.
+    genDesert() {
+      const T = this.T,
+        S = T.S,
+        H = T.H,
+        n = this.noise,
+        n2 = this.noise2;
+      const D = PLAN.desert;
+      const i0 = Math.max(0, Math.floor((D.x - D.rx * 1.1) / CELL)),
+        i1 = Math.min(T.N, Math.ceil((D.x + D.rx * 1.1) / CELL));
+      const j0 = Math.max(0, Math.floor((D.z - D.rz * 1.1) / CELL)),
+        j1 = Math.min(T.N, Math.ceil((D.z + D.rz * 1.1) / CELL));
+      const dm = (this.desertM = new Float32Array(S * S));
+      const step = 4.2;
+      // mesa tops sit at a height taken from the ground under their centre
+      const tops = PLAN.mesas.map((m) => T.height(m[0], m[1]) + m[4]);
+      for (let j = j0; j <= j1; j++) {
+        const z = j * CELL;
+        for (let i = i0; i <= i1; i++) {
+          const x = i * CELL,
+            k = j * S + i;
+          const d = this.desertAt(x, z);
+          if (d <= 0) continue;
+          dm[k] = d;
+          let h = H[k];
+          if (h > WATER + 1.5) {
+            // benches: most of each 4.2 m rise is flat, the rest a ledge
+            const q = (h - WATER - 1.5) / step + n2(x / 31, z / 31) * 0.22;
+            const f = q - Math.floor(q);
+            const ht = WATER + 1.5 + (Math.floor(q) + DR.smooth(0.58, 0.94, f)) * step;
+            // about a third of the country stays as open sandy slopes you can drive up
+            const open = DR.smooth(-0.25, 0.2, n(x / 70 + 21, z / 70 - 9));
+            h = DR.lerp(h, ht, d * 0.9 * open * DR.smooth(WATER + 1.5, WATER + 5, h));
+            // wind-built ripples and low dunes on the benches
+            const dune = 1 - Math.abs(n(x / 17 + 40, z / 27 - 13));
+            h += d * dune * dune * 0.55 + n2(x / 2.1, z / 3.4) * 0.03 * d;
+          }
+          for (let q = 0; q < PLAN.mesas.length; q++) {
+            const f = this.mesaF(PLAN.mesas[q], x, z);
+            if (f > 0) h = Math.max(h, DR.lerp(h, tops[q] + n(x / 9 + q, z / 9) * 0.25 * f, f));
+          }
+          // the desert shore: a wide shelf of flat slabs, shallow enough to wade
+          const ld = this.lakeDist(x, z);
+          if (ld.d < 0 && d > 0.2) {
+            const shelf = WATER - 0.28 - 0.95 * DR.smooth(0, 26, -ld.d) - Math.max(0, n(x / 3.1, z / 3.1)) * 0.12;
+            h = DR.lerp(h, Math.max(h, shelf), DR.smooth(0.2, 0.6, d));
+          }
+          H[k] = h;
+        }
+      }
+    }
+
     genPads() {
       const T = this.T,
         S = T.S,
@@ -431,6 +547,16 @@
           const mh = this.mountH(x, z);
           let m;
           const ld = this.lakeDist(x, z).d;
+          const dz = this.desertM ? this.desertM[k] : 0;
+          if (dz > 0.35 + n(x / 11 + 3, z / 11) * 0.15) {
+            // red rock country
+            if (ld < 0) m = n(x / 4, z / 4) > -0.2 ? M.REDROCK : M.SAND;
+            else if (slope > 0.62 || (ld < 6 && n(x / 5, z / 5) > -0.3)) m = M.REDROCK;
+            else if (slope > 0.32 && n(x / 6 + 9, z / 6) > -0.1) m = M.REDROCK;
+            else m = n(x / 13 - 4, z / 13 + 8) > 0.42 ? M.REDROCK : M.SAND;
+            T.mat[k] = m;
+            continue;
+          }
           if (ld < 0) m = M.MUD;
           else if (ld < 3) m = M.GRAVEL;
           else if (ld < 10 && n(x / 6, z / 6) > -0.1) m = M.MUD;
@@ -469,7 +595,8 @@
     }
 
     // rounded rock: an elliptical dome stamped onto the ground (heading ang from +z towards +x)
-    bump(x, z, ra, rb, ang, ht, pw) {
+    bump(x, z, ra, rb, ang, ht, pw, mat) {
+      if (mat === undefined) mat = this.desertM && this.desertM[Math.round(z / CELL) * this.T.S + Math.round(x / CELL)] > 0.4 ? M.REDROCK : M.ROCK;
       const T = this.T,
         S = T.S,
         H = T.H;
@@ -490,7 +617,7 @@
           if (d2 >= 1) continue;
           const k = j * S + i;
           H[k] += ht * Math.pow(1 - d2, pw);
-          if (d2 < 0.8) T.mat[k] = M.ROCK;
+          if (d2 < 0.8) T.mat[k] = mat;
         }
     }
 
@@ -627,6 +754,7 @@
           const dR = this.riverDist(pts[i].x, pts[i].z),
             w = this.riverW(pts[i].x, pts[i].z);
           if (dR < w + 4) t = Math.max(t, WATER - (road.ford || 0.55));
+          if (road.lakeFord && this.lakeDist(pts[i].x, pts[i].z).d < 4) t = Math.max(t, WATER - road.lakeFord);
           pts[i].h = t;
         }
         this.roads.push({ id: road.id, type: road.type, name: road.name, path: pts, length: pts[pts.length - 1].s });
@@ -748,6 +876,18 @@
           this.bump(cx, cz, rad * along, rad, Math.atan2(p.tx, p.tz), ht, 1.5);
         }
       }
+      // rock gates: two steep walls pinch a trail down to one truck's width
+      for (const [rid, at, gap] of PLAN.gates) {
+        const road = this.roads.find((q) => q.id === rid);
+        const p = road && road.path.find((q) => q.s >= at);
+        if (!p) continue;
+        const ang = Math.atan2(p.tx, p.tz);
+        for (const sd of [-1, 1]) {
+          const rb = 2.6,
+            off = gap / 2 + rb;
+          this.bump(p.x - p.tz * off * sd, p.z + p.tx * off * sd, 10 + sd, rb, ang, 5.5 + sd * 0.8, 0.42);
+        }
+      }
     }
 
     genMud() {
@@ -791,7 +931,7 @@
           const qa = road.path.find((q) => q.s >= s - 6) || mid,
             qb = road.path.find((q) => q.s >= s + len + 6) || road.path[road.path.length - 1];
           const slope = Math.abs(qb.h - qa.h) / Math.max(1, qb.s - qa.s);
-          const ok = r() < (trail ? 0.55 : 0.8) && slope < (deep ? 0.07 : 0.11) && !nearLoc(mid.x, mid.z) && this.riverDist(mid.x, mid.z) > this.riverW(mid.x, mid.z) + 6 && this.lakeDist(mid.x, mid.z).d > 6;
+          const ok = r() < (trail ? 0.55 : 0.8) && slope < (deep ? 0.07 : 0.11) && !nearLoc(mid.x, mid.z) && this.riverDist(mid.x, mid.z) > this.riverW(mid.x, mid.z) + 6 && this.lakeDist(mid.x, mid.z).d > 6 && this.desertAt(mid.x, mid.z) < 0.2;
           if (ok) {
             this.pits.push({ x: mid.x, z: mid.z, deep, len });
             for (const p of road.path) {
@@ -864,7 +1004,8 @@
             !nearLoc(p.x, p.z) &&
             !near(p.x, p.z, this.pits, 16) &&
             !near(p.x, p.z, this.ponds, 40) &&
-            this.riverDist(p.x, p.z) > this.riverW(p.x, p.z) + 12;
+            this.riverDist(p.x, p.z) > this.riverW(p.x, p.z) + 12 &&
+            this.desertAt(p.x, p.z) < 0.2;
           const c = ok && { x: p.x, z: p.z, tx: p.tx, tz: p.tz, a: 4.2 + r() * 3.6, b: road.type === 1 ? 3.4 : 2.9, depth: 0.4 + r() * 0.45, road: true };
           if (c && rimSpan(c) < 1.1 && this.lakeDist(p.x, p.z).d > 12) {
             this.ponds.push(c);
@@ -973,6 +1114,95 @@
       return best;
     }
 
+    // Swamps: shallow black water over deep mud, mossy hummocks, reeds and dead trees. They are
+    // registered as ponds, so water, buoyancy and the intake work as anywhere else; a road through
+    // one stays a little firmer and shallower than the bog around it.
+    genSwamps() {
+      const T = this.T,
+        S = T.S,
+        H = T.H,
+        n = this.noise,
+        n2 = this.noise2;
+      const r = DR.rng(this.seed + 313);
+      this.swamps = [];
+      this.reeds = [];
+      this.snags = [];
+      for (const [x, z, a, b, hd] of PLAN.swamps) {
+        const sw = { x, z, tx: Math.sin(hd), tz: Math.cos(hd), a, b, depth: 0.55, road: false, swamp: true };
+        sw.R = Math.max(a, b) * 1.3 + 3;
+        let sum = 0;
+        for (let q = 0; q < 40; q++) {
+          const ang = (q / 40) * Math.PI * 2;
+          const al = Math.cos(ang) * a,
+            lat = Math.sin(ang) * b;
+          sum += T.height(x + al * sw.tx - lat * sw.tz, z + al * sw.tz + lat * sw.tx);
+        }
+        sw.level = sum / 40 - 0.15;
+        const i0 = Math.max(1, Math.floor((x - sw.R) / CELL)),
+          i1 = Math.min(T.N - 1, Math.ceil((x + sw.R) / CELL));
+        const j0 = Math.max(1, Math.floor((z - sw.R) / CELL)),
+          j1 = Math.min(T.N - 1, Math.ceil((z + sw.R) / CELL));
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            const px = i * CELL,
+              pz = j * CELL,
+              k = j * S + i;
+            const e = this.pondE(sw, px, pz);
+            const onRoad = T.rlat[k] !== -128;
+            if (e < 1) {
+              const hum = n2(px / 3.7 + x, pz / 3.7) + n(px / 9, pz / 9) * 0.5;
+              if (onRoad) {
+                H[k] = sw.level - 0.3 - Math.max(0, n(px / 2.2, pz / 2.2)) * 0.08;
+                T.mat[k] = M.MUD;
+              } else if (hum > 0.42 && e < 0.92) {
+                H[k] = sw.level + 0.04 + (hum - 0.42) * 0.9;
+                T.mat[k] = hum > 0.62 ? M.GRASS : M.MOSS;
+              } else {
+                H[k] = sw.level - 0.3 - 0.38 * (1 - e * e) * (0.6 + 0.4 * n(px / 5, pz / 5));
+                T.mat[k] = M.DEEP;
+              }
+              T.wet[k] = 255;
+            } else if (e < 1.4) {
+              // a soggy rim just above the water, so the edge never shows a step of water
+              const t = (e - 1) / 0.4;
+              if (H[k] < sw.level + 0.06 + t * 0.2) H[k] = sw.level + 0.06 + t * 0.2;
+              if (!onRoad && t < 0.6 && T.mat[k] !== M.ROCK) T.mat[k] = M.MUD;
+              T.wet[k] = Math.max(T.wet[k], (1 - t) * 255);
+            }
+          }
+        this.ponds.push(sw);
+        this.swamps.push(sw);
+        // reeds through the shallows and round the edge
+        const nr = Math.round(a * b * 0.3);
+        for (let q = 0; q < nr; q++) {
+          const ang = r() * 6.283,
+            rad = Math.sqrt(r()) * 1.2;
+          const al = Math.cos(ang) * a * rad,
+            lat = Math.sin(ang) * b * rad;
+          const px = x + al * sw.tx - lat * sw.tz,
+            pz = z + al * sw.tz + lat * sw.tx;
+          const e = this.pondE(sw, px, pz);
+          if (e > 1.15 || this.roadDist(px, pz) < 2.6) continue;
+          this.reeds.push({ x: px, y: T.height(px, pz), z: pz, s: 0.7 + r() * 0.7, rot: r() * 6.283 });
+        }
+        // dead trees standing in the water: grey, branchless, some leaning
+        const ns = Math.round((a * b) / 70);
+        for (let q = 0; q < ns; q++) {
+          const ang = r() * 6.283,
+            rad = Math.sqrt(r()) * 0.9;
+          const al = Math.cos(ang) * a * rad,
+            lat = Math.sin(ang) * b * rad;
+          const px = x + al * sw.tx - lat * sw.tz,
+            pz = z + al * sw.tz + lat * sw.tx;
+          if (this.roadDist(px, pz) < 4) continue;
+          const h = T.height(px, pz);
+          const snag = { x: px, y: h, z: pz, s: 0.7 + r() * 0.6, lean: (r() - 0.5) * 0.5, rot: r() * 6.283 };
+          this.snags.push(snag);
+          this.addCollider({ type: 0, x: px, z: pz, y: h - 1, h: 6 * snag.s, r: 0.18 * snag.s, anchor: true, tree: { x: px, y: h, z: pz, t: 0, s: snag.s * 0.6 } });
+        }
+      }
+    }
+
     genForest() {
       const T = this.T,
         n = this.noise;
@@ -1003,6 +1233,17 @@
           let p = (0.2 + 0.62 * dens) * (1 - 0.92 * DR.smooth(48, 80, this.mountH(x, z)));
           const tsl = Math.hypot(T.height(x + 1, z) - T.height(x - 1, z), T.height(x, z + 1) - T.height(x, z - 1)) / 2;
           p *= 1 - 0.85 * DR.smooth(0.75, 1.3, tsl);
+          const dsr = this.desertAt(x, z);
+          if (dsr > 0.05) {
+            // a few gnarled junipers on the desert benches
+            if (dsr > 0.5 && rv < 0.012 && tsl < 0.4 && mi !== M.REDROCK) {
+              const tree = { x, y: h, z, t: TREE.PINE, s: 0.38 + rs * 0.22, rot: rr * 6.283, dry: 1 };
+              this.trees.push(tree);
+              this.addCollider({ type: 0, x, z, y: h - 1, h: 4, r: 0.15, anchor: true, tree });
+              continue;
+            }
+            p *= 1 - DR.smooth(0.05, 0.4, dsr);
+          }
           if (mi === M.ROCK) p *= 0.35;
           if (mi === M.MUD) p *= 0.45;
           if (rv > p) continue;
@@ -1027,21 +1268,48 @@
             c = r();
           if (x < 4 || z < 4 || x > SIZE - 4 || z > SIZE - 4) continue;
           const mi = T.matAt(x, z);
-          const p = mi === M.ROCK ? 0.5 : 0.035;
+          const p = mi === M.ROCK || mi === M.REDROCK ? 0.5 : mi === M.SAND ? 0.06 : 0.035;
           if (a > p) continue;
           const rd = this.roadDist(x, z);
-          if (rd < (mi === M.ROCK ? 3.4 : 4.5)) continue;
+          if (rd < (mi === M.ROCK || mi === M.REDROCK ? 3.4 : 4.5)) continue;
           const h = T.height(x, z);
           if (h < WATER - 0.6 || h < this.waterAt(x, z) || nearLoc(x, z, 2) || this.inField(x, z, 2)) continue;
           if (this.abandoned.some((q) => Math.hypot(x - q.x, z - q.z) < 8)) continue;
-          const s = mi === M.ROCK ? 0.45 + b * 1.3 : 0.4 + b * 0.9;
+          const s = mi === M.ROCK || mi === M.REDROCK ? 0.45 + b * 1.3 : 0.4 + b * 0.9;
           // on a slope a boulder settles into the hillside instead of perching on it
           const bsl = Math.hypot(T.height(x + s, z) - T.height(x - s, z), T.height(x, z + s) - T.height(x, z - s)) / (2 * s);
           if (bsl > 1.25) continue;
-          const rock = { x, y: h - (0.3 + Math.min(0.45, bsl * 0.45)) * s, z, s, rot: c * 6.283, v: (b * 3) | 0 };
+          const rock = { x, y: h - (0.3 + Math.min(0.45, bsl * 0.45)) * s, z, s, rot: c * 6.283, v: (b * 3) | 0, red: this.desertAt(x, z) > 0.4 };
           this.rocks.push(rock);
           if (s > 0.6) this.addCollider({ type: 1, x, y: h - 0.2 * s, z, r: s * 0.95 });
         }
+      // river stones: cobbles across every ford, and boulders in the shallows beside them
+      for (const road of this.roads) {
+        let next = 0;
+        for (const p of road.path) {
+          if (p.s < next) continue;
+          const wl = this.waterAt(p.x, p.z),
+            h0 = T.height(p.x, p.z);
+          if (h0 > wl - 0.06) continue;
+          next = p.s + 1.3 + r() * 1.2;
+          const red = this.desertAt(p.x, p.z) > 0.4;
+          for (let c = 0; c < 2; c++) {
+            const lat = (r() * 2 - 1) * 1.9;
+            const cr = 0.28 + r() * 0.32;
+            this.bump(p.x - p.tz * lat, p.z + p.tx * lat, cr * (1 + r() * 0.5), cr, r() * 3.14, 0.07 + r() * 0.12, 1.3, red ? M.REDROCK : M.GRAVEL);
+          }
+          if (r() < 0.55) {
+            const sd = r() < 0.5 ? -1 : 1;
+            const lat = sd * (2.4 + r() * 4.5);
+            const x = p.x - p.tz * lat,
+              z = p.z + p.tx * lat;
+            const s = 0.3 + r() * r() * 0.9;
+            const h = T.height(x, z);
+            this.rocks.push({ x, y: h - 0.25 * s, z, s, rot: r() * 6.283, v: (r() * 3) | 0, red, wet: true });
+            if (s > 0.6) this.addCollider({ type: 1, x, y: h - 0.2 * s, z, r: s * 0.95 });
+          }
+        }
+      }
       // bushes (no collision)
       const bs = 6;
       const BG = Math.floor(SIZE / bs);
@@ -1055,7 +1323,7 @@
           if (rd < 3.2 || rd > 18 || a > 0.32) continue;
           const h = T.height(x, z);
           if (h < WATER + 0.3 || h < this.waterAt(x, z) + 0.2 || nearLoc(x, z, 3) || T.matAt(x, z) === M.SNOW) continue;
-          this.bushes.push({ x, y: h, z, s: 0.5 + b * 0.8, rot: a * 20 });
+          this.bushes.push({ x, y: h, z, s: 0.5 + b * 0.8, rot: a * 20, dry: this.desertAt(x, z) > 0.35 });
         }
     }
 
@@ -1176,6 +1444,30 @@
         C(9.4, 0, 9.0, 0.32, 0.95, kbaGreen, true),
         C(8.2, 0, 9.3, 0.32, 0.95, paintRed, true),
         B(-9.5, 0, -8.5, 2.2, 2.4, 4.2, 0x8a7a55, true),
+      ];
+      // Red Rock outpost: an adobe trading post with a porch, a water tank on stilts, a pump and
+      // stacked sandstone blocks
+      const adobe = 0xc9925e,
+        sandstone = 0xb87a50;
+      S.outpost = [
+        B(-6, 0, 10, 8, 3.2, 5, adobe, true),
+        B(-6, 3.2, 10, 8.8, 0.18, 5.8, 0x6b4a33),
+        B(-6, 2.6, 6.6, 8, 0.1, 2.2, tin),
+        C(-9.6, 0, 5.8, 0.08, 2.6, darkWood, true),
+        C(-2.4, 0, 5.8, 0.08, 2.6, darkWood, true),
+        B(-6, 0, 7.48, 1.1, 2.1, 0.06, 0x3a2a1c),
+        C(-14.7, 0, 3.3, 0.09, 4, darkWood, true),
+        C(-13.3, 0, 3.3, 0.09, 4, darkWood, true),
+        C(-14.7, 0, 4.7, 0.09, 4, darkWood, true),
+        C(-13.3, 0, 4.7, 0.09, 4, darkWood, true),
+        C(-14, 4, 4, 1.15, 2.2, rust, true),
+        B(3.6, 0, 9.4, 0.6, 1.6, 0.5, paintRed, true),
+        B(3.6, 0, 9.4, 1.6, 0.2, 1.2, concrete),
+        B(8.5, 0, 8.5, 2.4, 1.2, 1.2, sandstone, true),
+        B(8.5, 1.2, 8.5, 2.0, 1.0, 1.0, 0xc0845a),
+        B(11.2, 0, 8.2, 1.3, 1.1, 1.3, 0xad714a, true),
+        C(-1, 0, 12, 0.32, 0.95, rust, true),
+        C(-0.3, 0, 12.6, 0.32, 0.95, 0x2b4f8a, true),
       ];
       // Ford fuel stop: twin tanks on cradles, pump island under a canopy, a booth
       S.fuel = [
@@ -1302,6 +1594,7 @@
         quarry: ['STONE PIT', -15, 2.0, -6.35, 0, 3.2],
         relay: ['RADIO MAST', 5, 2.0, -5.15, 0, 3.2],
         kba: ['KHAN BAHADAR AUTOS', 6.99, 6.25, 0, -Math.PI / 2, 9.4, 'kba'],
+        outpost: ['RED ROCK OUTPOST', -6, 3.95, 7.38, Math.PI, 5.6],
       };
       this.signs = [];
       for (const id in SIGNS) {

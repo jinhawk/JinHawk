@@ -109,6 +109,55 @@
     return out;
   }
 
+  // a clump of reeds: thin tapering blades, green going straw-coloured at the tips
+  function reedTemplate() {
+    const parts = [];
+    const r = DR.rng(77);
+    for (let i = 0; i < 11; i++) {
+      const h = 1.1 + r() * 0.9;
+      const g = new THREE.ConeGeometry(0.035, h, 4, 1, true);
+      g.translate(0, h / 2, 0);
+      const col = new Float32Array(g.attributes.position.count * 3);
+      const lo = DR.col(0x3d5a26),
+        hi = DR.col(0x9c9150);
+      for (let v = 0; v < g.attributes.position.count; v++) {
+        const t = g.attributes.position.getY(v) / h;
+        col[v * 3] = lo.r + (hi.r - lo.r) * t;
+        col[v * 3 + 1] = lo.g + (hi.g - lo.g) * t;
+        col[v * 3 + 2] = lo.b + (hi.b - lo.b) * t;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const a = r() * 6.283,
+        d = r() * 0.35;
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * d, -0.1, Math.sin(a) * d), new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.35, 0, (r() - 0.5) * 0.35)), new THREE.Vector3(1, 1, 1));
+      parts.push({ geo: g, m, color: null });
+    }
+    // a couple of cattail heads
+    for (let i = 0; i < 2; i++) {
+      const g = new THREE.CylinderGeometry(0.035, 0.035, 0.18, 5);
+      const m = new THREE.Matrix4().makeTranslation((r() - 0.5) * 0.3, 1.5 + r() * 0.3, (r() - 0.5) * 0.3);
+      parts.push({ geo: g, m, color: DR.col(0x4a3220) });
+    }
+    return DR.merge(parts);
+  }
+  // a dead tree standing in the swamp: grey trunk, a few broken branch stubs
+  function snagTemplate() {
+    const parts = [];
+    const grey = DR.col(0x6d6a63);
+    const trunk = new THREE.CylinderGeometry(0.07, 0.2, 6, 7);
+    trunk.translate(0, 3, 0);
+    parts.push({ geo: trunk, m: new THREE.Matrix4(), color: grey });
+    const r = DR.rng(91);
+    for (let i = 0; i < 4; i++) {
+      const len = 0.6 + r() * 1.2;
+      const g = new THREE.CylinderGeometry(0.025, 0.06, len, 5);
+      g.translate(0, len / 2, 0);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(0, 2.2 + i * 0.9, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9 + r() * 0.5, r() * 6.283, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+      parts.push({ geo: g, m, color: DR.col(0x5f5c55) });
+    }
+    return DR.merge(parts);
+  }
+
   function bushTemplate() {
     const parts = [];
     const cols = [0x4c5a2c, 0x7a6a2a, 0x5b4a25];
@@ -332,15 +381,27 @@
       for (const t of W.trees) {
         q.setFromAxisAngle(up, t.rot);
         const tint = 0.82 + DR.hash2((t.x * 10) | 0, (t.z * 10) | 0) * 0.3;
-        put(t.x, t.z, { geo: tpl[t.t], m: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.clone(), new THREE.Vector3(t.s, t.s * (0.9 + tint * 0.15), t.s)), color: new THREE.Color(tint, tint, tint) });
+        // desert junipers: squat, dusty grey-green
+        const col = t.dry ? new THREE.Color(tint * 1.05, tint * 0.98, tint * 0.7) : new THREE.Color(tint, tint, tint);
+        put(t.x, t.z, { geo: tpl[t.t], m: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q.clone(), new THREE.Vector3(t.s * (t.dry ? 1.5 : 1), t.s * (0.9 + tint * 0.15), t.s * (t.dry ? 1.5 : 1))), color: col });
       }
       for (const r of W.rocks) {
         q.setFromAxisAngle(up, r.rot);
-        put(r.x, r.z, { geo: rocks[r.v], m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y, r.z), q.clone(), new THREE.Vector3(r.s, r.s, r.s)), color: null });
+        put(r.x, r.z, { geo: rocks[r.v], m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y, r.z), q.clone(), new THREE.Vector3(r.s, r.s, r.s)), color: r.red ? new THREE.Color(2.5, 1.35, 0.85) : null });
+      }
+      const reed = reedTemplate(),
+        snag = snagTemplate();
+      for (const rd of W.reeds || []) {
+        q.setFromAxisAngle(up, rd.rot);
+        put(rd.x, rd.z, { geo: reed, m: new THREE.Matrix4().compose(new THREE.Vector3(rd.x, rd.y, rd.z), q.clone(), new THREE.Vector3(rd.s, rd.s, rd.s)), color: null });
+      }
+      for (const sn of W.snags || []) {
+        const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(sn.lean, sn.rot, sn.lean * 0.5, 'YXZ'));
+        put(sn.x, sn.z, { geo: snag, m: new THREE.Matrix4().compose(new THREE.Vector3(sn.x, sn.y - 0.3, sn.z), qq, new THREE.Vector3(sn.s, sn.s, sn.s)), color: null });
       }
       for (const b of W.bushes) {
         q.setFromAxisAngle(up, b.rot);
-        put(b.x, b.z, { geo: bush, m: new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y - 0.1, b.z), q.clone(), new THREE.Vector3(b.s, b.s, b.s)), color: null });
+        put(b.x, b.z, { geo: bush, m: new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y - 0.1, b.z), q.clone(), new THREE.Vector3(b.s, b.s * (b.dry ? 0.7 : 1), b.s)), color: b.dry ? new THREE.Color(1.35, 1.2, 0.75) : null });
       }
       for (let i = 0; i < buckets.length; i++) {
         if (!buckets[i].length) continue;
@@ -640,13 +701,24 @@
         off = W.size / 2 - ext / 2;
       const pos = [],
         uv = [],
-        idx = [];
+        idx = [],
+        vcol = [];
       const SEG = 40,
         RING = 4;
+      const silt = DR.col(0x4a3f2c),
+        peat = DR.col(0x1f2414),
+        weed = DR.col(0x3a4a1c);
+      const colAt = (p, x, z) => {
+        if (!p.swamp) return silt;
+        // duckweed rafts drift on the black water
+        return W.noise(x / 6.5 + 31, z / 6.5) > 0.25 ? weed : peat;
+      };
       for (const p of W.ponds) {
         const base = pos.length / 3;
         pos.push(p.x, p.level, p.z);
         uv.push((p.x - off) / ext, 1 - (p.z - off) / ext);
+        const c0 = colAt(p, p.x, p.z);
+        vcol.push(c0.r, c0.g, c0.b);
         for (let q = 0; q < SEG; q++) {
           const ang = (q / SEG) * Math.PI * 2;
           const dx = Math.cos(ang) * p.tx - Math.sin(ang) * p.tz,
@@ -665,6 +737,8 @@
               z = p.z + dz * rr;
             pos.push(x, p.level, z);
             uv.push((x - off) / ext, 1 - (z - off) / ext);
+            const c = colAt(p, x, z);
+            vcol.push(c.r, c.g, c.b);
           }
         }
         for (let q = 0; q < SEG; q++) {
@@ -678,10 +752,12 @@
         const g2 = new THREE.BufferGeometry();
         g2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g2.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g2.setAttribute('color', new THREE.Float32BufferAttribute(vcol, 3));
         g2.setIndex(idx);
         g2.computeVertexNormals();
         const pm = new THREE.MeshStandardMaterial({
-          color: DR.col(0x4a3f2c),
+          color: 0xffffff,
+          vertexColors: true,
           roughness: 0.14,
           metalness: 0.03,
           transparent: true,

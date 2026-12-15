@@ -3,7 +3,7 @@
   'use strict';
   const DR = window.DR;
 
-  const MAT = (DR.MAT = { GRASS: 0, DIRT: 1, MUD: 2, DEEP: 3, ROCK: 4, GRAVEL: 5, MOSS: 6, SNOW: 7 });
+  const MAT = (DR.MAT = { GRASS: 0, DIRT: 1, MUD: 2, DEEP: 3, ROCK: 4, GRAVEL: 5, MOSS: 6, SNOW: 7, SAND: 8, REDROCK: 9 });
   // mu: tyre friction, bear: bearing strength kPa, depth: how far it can be pushed down (m),
   // crr: rolling resistance, wet: base wetness (shine/darkness)
   DR.MATP = [
@@ -15,6 +15,8 @@
     { name: 'Gravel', mu: 0.8, bear: 130, depth: 0.04, crr: 0.025, wet: 0.2, c1: 0x767060, c2: 0x615b4d },
     { name: 'Moss', mu: 0.72, bear: 55, depth: 0.09, crr: 0.04, wet: 0.1, c1: 0x46532d, c2: 0x544f2e },
     { name: 'Snow', mu: 0.42, bear: 40, depth: 0.2, crr: 0.05, wet: 0.3, c1: 0xe4e6e4, c2: 0xc9cfd2 },
+    { name: 'Sand', mu: 0.6, bear: 42, depth: 0.17, crr: 0.075, wet: 0.0, c1: 0xdcae7e, c2: 0xc99a6a },
+    { name: 'Red rock', mu: 0.92, bear: 1e9, depth: 0.0, crr: 0.015, wet: 0.0, c1: 0xc27a52, c2: 0xa8623f },
   ];
 
   class Terrain {
@@ -340,6 +342,14 @@
           let cr = (a.r + (b.r - a.r) * t) * dark,
             cg = (a.g + (b.g - a.g) * t) * dark,
             cb = (a.b + (b.b - a.b) * t) * dark;
+          if (mi === 9) {
+            // sandstone strata: pale and dark bands that follow the height, a little wavy
+            const bnd = Math.sin(h * 2.4 + Math.sin(h * 0.7 + i * 0.013 + j * 0.011) * 1.6);
+            const pale = 0.86 + 0.24 * (0.5 + 0.5 * bnd) + (DR.hash2(i >> 1, Math.floor(h * 3)) - 0.5) * 0.08;
+            cr *= pale;
+            cg *= pale * (0.97 + 0.05 * bnd);
+            cb *= pale * (0.95 + 0.06 * bnd);
+          }
           if (mp.wet > 0.5 && sink > 0.12) {
             // muddy water pooling in deep ruts
             const pk = DR.smooth(0.12, 0.3, sink) * 0.7;
@@ -365,8 +375,9 @@
           C[o + 2] = cb;
           Wt[v] = wet;
           const so = v * 4;
-          SF[so] = mi === 3 ? 1 : mi === 2 ? 0.75 : mi === 1 || mi === 0 ? Math.max(0, WE[k] / 255 - 0.35) * 0.8 : 0;
-          SF[so + 1] = mi === 5 ? 1 : mi === 1 ? 0.45 : mi === 4 ? 0.25 : 0;
+          // x: mud amount (negative: -1 sand, -2 red rock), y: gravel
+          SF[so] = mi === 3 ? 1 : mi === 2 ? 0.75 : mi === 1 || mi === 0 ? Math.max(0, WE[k] / 255 - 0.35) * 0.8 : mi === 8 ? -1 : mi === 9 ? -2 : 0;
+          SF[so + 1] = mi === 5 ? 1 : mi === 1 ? 0.45 : mi === 4 ? 0.25 : mi === 9 ? 0.2 : 0;
           SF[so + 2] = pud;
           let lat = 99;
           if (RL && RL[k] !== -128) lat = RL[k] * 0.06 + (RT[k] === 2 ? 20 : 0);
@@ -461,6 +472,7 @@ float trN(vec2 x){ vec2 i = floor(x), f = fract(x); vec2 u = f*f*f*(f*(f*6.0-15.
           '#include <map_fragment>',
           `vec3 dA = texture2D(uDetail, vXZ*0.37).rgb; vec3 dB = texture2D(uDetail, vXZ*0.047+0.31).rgb;
 float tMud = clamp(vSurf.x, 0.0, 1.0), tGrav = clamp(vSurf.y, 0.0, 1.0);
+float tRed = clamp(-vSurf.x - 1.0, 0.0, 1.0), tSand = clamp(-vSurf.x, 0.0, 1.0) - tRed;
 float tLat = vSurf.w;
 float tTrail = step(12.0, tLat) * step(tLat, 40.0);
 float tRoad = step(tLat, 40.0);
@@ -475,6 +487,7 @@ float tMid = 1.0 - smoothstep(25.0, 90.0, tViewD);
 // procedural relief: mud lumps (45, 19 and 9 cm) and stones (7 cm)
 float nLump = tMid > 0.0 ? trN(vXZ * 2.2) * 0.6 + trN(vXZ * 5.3 + 7.1) * 0.3 + trN(vXZ * 11.0 + 3.3) * 0.1 * tNear : 0.5;
 float nStone = tNear > 0.0 ? trN(vXZ * 14.0 + 1.7) : 0.5;
+float rip = 0.5 + 0.5 * sin(dot(vXZ, vec2(1.1, 2.7)) * 2.4 + dA.r * 5.0 + dB.b * 3.0);
 // rain collects in the wheel lanes and the low spots of mud
 float tPud = max(clamp(vSurf.z, 0.0, 1.0), uRain * smoothstep(0.52, 0.72, dB.g * 0.7 + dA.b * 0.5) * max(tLane * (1.0 - tGrav * 0.5), tMud * 0.8));
 tPud = max(tPud, tMud * uRain * smoothstep(0.32, 0.18, nLump) * 0.9);
@@ -497,6 +510,9 @@ diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain)
   c = mix(c, grass * 1.1, tEdge * smoothstep(0.45, 0.7, dB.r + dA.b * 0.3) * 0.55 * (1.0 - tMud));
   // mud: dark wet slop in the hollows, lighter drying crust on the lumps
   c = mix(c, c * mix(0.7, 1.22, smoothstep(0.35, 0.75, nLump)), tMud);
+  // sand: wind ripples with pale crests; red rock: darker cracks and lichen-free grain
+  c *= 1.0 + tSand * (rip - 0.5) * 0.12 * tMid;
+  c *= 1.0 - tRed * (smoothstep(0.3, 0.12, nStone) * 0.25 * tNear + smoothstep(0.42, 0.2, nLump) * 0.12);
   // standing muddy water
   c = mix(c, vec3(0.03, 0.025, 0.017) + c * 0.15, tPud * 0.85);
   diffuseColor.rgb = c;
@@ -507,6 +523,7 @@ diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain)
           `float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, max(vWet, uRain*0.62)));
 roughnessFactor = mix(roughnessFactor, 0.32 + 0.5 * smoothstep(0.35, 0.75, nLump), tMud * (0.6 + 0.4 * max(vWet, uRain)));
 roughnessFactor -= tLane * 0.08;
+roughnessFactor = mix(roughnessFactor, 0.95, tSand * (1.0 - vWet));
 roughnessFactor = mix(roughnessFactor, 0.06, tPud);`
         )
         .replace(
@@ -515,6 +532,7 @@ roughnessFactor = mix(roughnessFactor, 0.06, tPud);`
 {
   // bump: lumpy mud, stony gravel, gentle grass; standing water is flat
   float bh = tMud * nLump * 0.07 * tMid + (tGrav * 0.016 + tCrown * 0.008) * nStone * tNear + max(0.0, 1.0 - tMud - tGrav) * nLump * 0.015 * tMid;
+  bh += tSand * rip * 0.018 * tMid + tRed * (nLump * 0.05 + nStone * 0.012 * tNear) * tMid;
   bh *= 1.0 - tPud;
   vec2 dH = vec2(dFdx(bh), dFdy(bh));
   vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);

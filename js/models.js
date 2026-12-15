@@ -588,9 +588,13 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     B.rbox('seat', 0.5 * s, 0.62 * s, 0.13, x, y + 0.34 * s, z - 0.25 * s, 0.05, -0.18);
     B.rbox('seat', 0.3 * s, 0.16, 0.1, x, y + 0.72 * s, z - 0.3 * s, 0.04, -0.18);
   }
+  // the driver goes into a builder of their own while a model is assembled, so the first-person
+  // camera can hide them
+  let DRV = null;
   function driver(B, x, y, z, s) {
     // seated driver: torso, head, cap, arms to the wheel
     s = s || 1;
+    B = DRV || B;
     B.rbox('cloth', 0.4 * s, 0.5 * s, 0.24 * s, x, y + 0.36 * s, z - 0.08, 0.08, -0.12);
     B.sphere('skin', 0.105 * s, x, y + 0.74 * s, z - 0.02, 1, 1.12, 1);
     B.sphere('trim', 0.11 * s, x, y + 0.8 * s, z - 0.03, 1, 0.55, 1.05);
@@ -1367,9 +1371,13 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     for (const m of mk('steerwheel')) swInner.add(m);
     swPivot.add(swInner);
     body.add(swPivot);
-    // driver at the wheel (left-hand drive)
+    // driver at the wheel (left-hand drive), in a group of their own
     const B = new Builder();
-    driver(B, 0.405, 0.44, -0.44, 1.05);
+    const DBh = new Builder();
+    driver(DBh, 0.405, 0.44, -0.44, 1.05);
+    const driverG = new THREE.Group();
+    DBh.build(driverG, bm);
+    body.add(driverG);
     if (spec.snorkel) {
       const path = [[-0.8, 0.44, 1.02], [-0.86, 0.47, 0.72], [-0.87, 0.62, 0.5], [-0.84, 1.25, 0.42], [-0.82, 1.5, 0.4]];
       B.tube('trim', path, 0.055, 20);
@@ -1426,6 +1434,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const model = {
       group,
       body,
+      driverG,
       wheels,
       axles: [],
       links: [],
@@ -1532,7 +1541,10 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const mats = makeMats(look, U);
     const ctx = { body, mats };
     const B = new Builder();
+    DRV = new Builder();
     look.fn(B, ctx, spec);
+    const DB = DRV;
+    DRV = null;
     // snorkel shows when fitted (stock or as an upgrade)
     if (spec.snorkel && ctx.snorkel) {
       B.tube('trim', ctx.snorkel, 0.06, 18);
@@ -1559,6 +1571,9 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
       }
     } else B.build(body, mats);
     const cabRoot = cab || body;
+    const driverG = new THREE.Group();
+    DB.build(driverG, mats);
+    cabRoot.add(driverG);
     // door decals
     if (ctx.decal) {
       const d = ctx.decal;
@@ -1800,6 +1815,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, uMud
     const model = {
       group,
       body,
+      driverG,
       wheels,
       axles,
       links,

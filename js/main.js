@@ -24,6 +24,13 @@
   };
   const kindName = (k) => DR.CARGO[k].name.toLowerCase();
 
+  // Camera views, cycled by the View button: three chase distances and the driver's seat
+  const CAM_VIEWS = [
+    { id: 'normal', name: 'Chase view', dist: 1, h: 1, pitch: 0.3 },
+    { id: 'close', name: 'Close chase', dist: 0.6, h: 0.82, pitch: 0.17 },
+    { id: 'wide', name: 'Wide view', dist: 1.7, h: 1.35, pitch: 0.46 },
+    { id: 'driver', name: 'Driver view', fp: true },
+  ];
   class CamCtl {
     constructor(cam, world) {
       this.cam = cam;
@@ -32,7 +39,7 @@
       this.yaw = 0;
       this.pitch = 0.3;
       this.zoom = 1;
-      this.mode = 0;
+      this.view = 0;
       this.last = -99;
       this.time = 0;
       this.pos = new V3();
@@ -40,9 +47,33 @@
       this.init = false;
       this.shake = 0;
       this.tmp = new V3();
+      // first person: look-around offsets that drift back to straight ahead
+      this.lookYaw = 0;
+      this.lookPitch = 0;
+      this.lookT = -99;
+      this.m4 = new THREE.Matrix4();
+    }
+    get mode() {
+      return CAM_VIEWS[this.view].fp ? 1 : 0;
+    }
+    get viewName() {
+      return CAM_VIEWS[this.view].name;
+    }
+    nextView() {
+      this.view = (this.view + 1) % CAM_VIEWS.length;
+      const V = CAM_VIEWS[this.view];
+      if (!V.fp) this.pitch = V.pitch;
+      this.lookYaw = this.lookPitch = 0;
+      this.init = false;
+      return V;
     }
     drag(dx, dy) {
-      if (this.mode === 1) return;
+      if (this.mode === 1) {
+        this.lookYaw = DR.clamp(this.lookYaw - dx * 0.005, -1.9, 1.9);
+        this.lookPitch = DR.clamp(this.lookPitch - dy * 0.004, -0.6, 0.5);
+        this.lookT = this.time;
+        return;
+      }
       this.yaw -= dx * 0.006;
       this.pitch = DR.clamp(this.pitch + dy * 0.004, 0.03, 1.25);
       this.last = this.time;
@@ -54,39 +85,60 @@
       this.time += dt;
       const cam = this.cam,
         sp = v.spec,
-        g = v.model.group;
-      if (this.mode === 1 && !orbit) {
-        const seat = this.tmp.set(sp.seat[0], sp.seat[1] + 0.1, sp.seat[2] + 0.05);
-        g.localToWorld(seat);
+        m = v.model,
+        g = m.group;
+      const V = CAM_VIEWS[this.view];
+      const near = V.fp && !orbit ? 0.06 : 0.2;
+      if (cam.near !== near) {
+        cam.near = near;
+        cam.updateProjectionMatrix();
+      }
+      if (m.driverG) m.driverG.visible = !(V.fp && !orbit);
+      if (V.fp && !orbit) {
+        // the driver's eyes ride with the cab (sway, bumps); look around by dragging
+        const holder = m.cabPivot || m.body;
+        holder.updateWorldMatrix(true, false);
+        const eye = sp.eye || [sp.seat[0], sp.seat[1] + 0.1, sp.seat[2] + 0.05];
+        const seat = this.tmp.set(eye[0], eye[1], eye[2]);
+        if (m.cabPivot) seat.sub(m.cabPivot.position).applyMatrix4(holder.matrixWorld);
+        else seat.applyMatrix4(holder.matrixWorld);
         cam.position.copy(seat);
+        if (this.time - this.lookT > 2.5) {
+          const k = 1 - Math.exp(-dt * 2.2);
+          this.lookYaw -= this.lookYaw * k;
+          this.lookPitch -= this.lookPitch * k;
+        }
         const up = new V3(0, 1, 0).applyQuaternion(g.quaternion);
         cam.up.lerp(up, 0.5).normalize();
-        const look = new V3(sp.seat[0], sp.seat[1] - 0.15, sp.seat[2] + 12);
-        g.localToWorld(look);
+        const cy = Math.cos(this.lookPitch);
+        const look = new V3(eye[0] + Math.sin(this.lookYaw) * cy * 10, eye[1] - 0.25 + Math.sin(this.lookPitch) * 10, eye[2] + Math.cos(this.lookYaw) * cy * 10);
+        if (m.cabPivot) look.sub(m.cabPivot.position).applyMatrix4(holder.matrixWorld);
+        else look.applyMatrix4(holder.matrixWorld);
         cam.lookAt(look);
         this.init = false;
         return;
       }
       cam.up.set(0, 1, 0);
-      this.tgt.copy(g.position).y += sp.cam.h;
+      const cv = V.fp ? CAM_VIEWS[0] : V;
+      this.tgt.copy(g.position).y += sp.cam.h * cv.h;
       if (orbit) this.yaw += dt * 0.07;
       else if (this.time - this.last > 1.6 && Math.abs(v.speedF) > 1.2) {
         const behind = v.yaw() + (v.speedF < -1 ? 0 : Math.PI);
         this.yaw += wrapA(behind - this.yaw) * (1 - Math.exp(-dt * 1.2));
       }
-      let d = sp.cam.dist * this.zoom;
+      let d = sp.cam.dist * this.zoom * cv.dist;
       const cp = Math.cos(this.pitch);
       // keep tree crowns out of the shot: walk out from the truck and stop short of the first crown
       const dx = Math.sin(this.yaw) * cp,
         dy = Math.sin(this.pitch),
         dz = Math.cos(this.yaw) * cp;
-      const near = this._near || (this._near = []);
+      const nearL = this._near || (this._near = []);
       for (let k = 2.5; k < d; k += 0.9) {
         const px = this.tgt.x + dx * k,
           py = this.tgt.y + dy * k,
           pz = this.tgt.z + dz * k;
         let hit = false;
-        for (const c of this.W.query(px, pz, 2.6, near)) {
+        for (const c of this.W.query(px, pz, 2.6, nearL)) {
           const t = c.tree;
           if (!t) continue;
           const rc = 1.9 * t.s;
@@ -855,8 +907,8 @@
       } else if (what === 'lights') {
         v.lights = !v.lights;
       } else if (what === 'cam') {
-        this.cam.mode = this.cam.mode ? 0 : 1;
-        this.cam.init = false;
+        const V = this.cam.nextView();
+        this.hud.toast(V.name, 'info', 1200);
       }
     }
     switchVehicle() {
