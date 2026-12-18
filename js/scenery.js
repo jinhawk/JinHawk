@@ -447,6 +447,7 @@ float sNoise(vec3 x) {
       };
       this.buildForest();
       this.buildStructures();
+      this.buildProps();
       this.buildWater();
       this.buildCaches();
       this.buildRain();
@@ -1017,6 +1018,100 @@ float fNoise(vec3 x) {
         this.pondMesh.renderOrder = 1;
         this.pondMesh.receiveShadow = this.q.shadows;
         this.scene.add(this.pondMesh);
+      }
+    }
+
+    // Breakable props, one instanced mesh per kind; a smashed one is hidden until it is put back
+    buildProps() {
+      const W = this.W,
+        scene = this.scene;
+      const geoOf = (parts) => {
+        const g = DR.merge(parts);
+        const kinds = new Float32Array(g.attributes.position.count);
+        let o = 0;
+        for (const pt of parts) {
+          const n = pt.geo.attributes.position.count;
+          kinds.fill(pt.kind || 0, o, o + n);
+          o += n;
+        }
+        g.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
+        return g;
+      };
+      const M4 = (x, y, z, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry || 0), new THREE.Vector3(1, 1, 1));
+      const box = (sx, sy, sz) => new THREE.BoxGeometry(sx, sy, sz);
+      const wood = DR.col(0x7d6449),
+        dark = DR.col(0x5a4632);
+      const G = {
+        fence: geoOf([
+          { geo: box(0.11, 1.2, 0.11), m: M4(-1.2, 0.5, 0), color: dark, kind: 1 },
+          { geo: box(0.11, 1.2, 0.11), m: M4(1.2, 0.5, 0), color: dark, kind: 1 },
+          { geo: box(2.52, 0.11, 0.045), m: M4(0, 0.45, 0.06), color: wood, kind: 1 },
+          { geo: box(2.52, 0.11, 0.045), m: M4(0, 0.92, 0.06), color: wood, kind: 1 },
+        ]),
+        crate: geoOf([
+          { geo: box(0.8, 0.8, 0.8), m: M4(0, 0.4, 0), color: DR.col(0xa07848), kind: 1 },
+          { geo: box(0.84, 0.08, 0.84), m: M4(0, 0.06, 0), color: DR.col(0x6e5236), kind: 1 },
+          { geo: box(0.84, 0.08, 0.84), m: M4(0, 0.74, 0), color: DR.col(0x6e5236), kind: 1 },
+        ]),
+        barrel: geoOf([
+          { geo: new THREE.CylinderGeometry(0.3, 0.3, 0.9, 16), m: M4(0, 0.45, 0), color: DR.col(0xffffff), kind: 0 },
+          { geo: new THREE.CylinderGeometry(0.31, 0.31, 0.04, 16), m: M4(0, 0.3, 0), color: DR.col(0x9a9a96), kind: 0 },
+          { geo: new THREE.CylinderGeometry(0.31, 0.31, 0.04, 16), m: M4(0, 0.62, 0), color: DR.col(0x9a9a96), kind: 0 },
+        ]),
+        post: geoOf([
+          { geo: box(0.11, 1.15, 0.11), m: M4(0, 0.5, 0), color: DR.col(0xe8e6df), kind: 0 },
+          { geo: box(0.115, 0.16, 0.115), m: M4(0, 0.95, 0), color: DR.col(0x1c1d1f), kind: 0 },
+          { geo: box(0.06, 0.1, 0.02), m: M4(0, 0.96, 0.06), color: DR.col(0xd07a1a), kind: 7 },
+        ]),
+      };
+      const sap = DR.merge([
+        { geo: new THREE.CylinderGeometry(0.03, 0.05, 2.6, 6, 1, true), m: M4(0, 1.2, 0), color: DR.col(0x4a3726) },
+        { geo: new THREE.ConeGeometry(0.75, 1.1, 8, 1, true), m: M4(0, 0.95, 0), color: DR.col(0x2b3d25) },
+        { geo: new THREE.ConeGeometry(0.56, 1.0, 8, 1, true), m: M4(0, 1.5, 0), color: DR.col(0x324a2b) },
+        { geo: new THREE.ConeGeometry(0.34, 0.85, 8, 1, true), m: M4(0, 2.05, 0), color: DR.col(0x3a5631) },
+      ]);
+      const smat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      smat.onBeforeCompile = structureShader;
+      const DRUM = [0x2b4f8a, 0x7a3226, 0x3d5a3c, 0x6c7170, 0xb58a2a];
+      const byKind = {};
+      for (const pr of W.props || []) (byKind[pr.kind] || (byKind[pr.kind] = [])).push(pr);
+      this.propMeshes = {};
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      this.zeroM = zero;
+      const col = new THREE.Color();
+      for (const kind in byKind) {
+        const list = byKind[kind];
+        let count = 0;
+        for (const pr of list) count += kind === 'crate' && pr.stack === 2 ? 2 : 1;
+        const im = new THREE.InstancedMesh(kind === 'sapling' ? sap : G[kind], kind === 'sapling' ? this.forestMat : smat, count);
+        im.castShadow = this.q.shadows;
+        im.receiveShadow = this.q.shadows;
+        let i = 0;
+        for (const pr of list) {
+          pr.inst = [];
+          const reps = kind === 'crate' && pr.stack === 2 ? 2 : 1;
+          for (let k = 0; k < reps; k++) {
+            const sc = pr.s || 1;
+            const m = new THREE.Matrix4().compose(new THREE.Vector3(pr.x, pr.y - 0.03 + k * 0.8, pr.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), pr.yaw + k * 0.3), new THREE.Vector3(sc, sc, sc));
+            im.setMatrixAt(i, m);
+            const h = DR.hash2((pr.x * 7) | 0, (pr.z * 7) | 0);
+            if (kind === 'barrel') col.set(DRUM[Math.floor(h * DRUM.length)]);
+            else col.setScalar(0.85 + h * 0.3);
+            im.setColorAt(i, col);
+            pr.inst.push({ im, i, m });
+            i++;
+          }
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        scene.add(im);
+        this.propMeshes[kind] = im;
+      }
+    }
+    showProp(pr, on) {
+      for (const r of pr.inst || []) {
+        r.im.setMatrixAt(r.i, on ? r.m : this.zeroM);
+        r.im.instanceMatrix.needsUpdate = true;
       }
     }
 

@@ -494,6 +494,7 @@
       this.scenery = new DR.Scenery(W, this.renderer, this.scene, this.q);
       this.scenery.build();
       this.people = new DR.People(this.scene, W);
+      this.debris = new DR.Debris(this.scene, this.q.shadows ? 160 : 90);
       this.progress((steps.length + 2) / total, 'Drawing the map');
       await frame();
       this.maps = new DR.Maps(W);
@@ -961,6 +962,46 @@
       sup.splice(i, 1);
       this.setSup(v, sup);
       this.audio.thud && this.audio.thud(1);
+    }
+    // A truck went through a prop: the prop disappears and its pieces fly off the way the truck
+    // was going, with a crack of wood, the clang of a drum or the snap of a young tree
+    smash(b) {
+      const pr = b.prop,
+        D = this.debris,
+        r = Math.random;
+      this.scenery.showProp(pr, false);
+      const sp = Math.hypot(b.vx, b.vz);
+      const c = Math.cos(pr.yaw),
+        s = -Math.sin(pr.yaw);
+      const piece = (shape, x, y, z, sx, sy, sz, hex, up) => {
+        D.spawn(shape, x, y, z, sx, sy, sz, hex, b.vx * (0.45 + r() * 0.5) + (r() - 0.5) * 2, (up || 1.6) + r() * 2 + sp * 0.12, b.vz * (0.45 + r() * 0.5) + (r() - 0.5) * 2, (r() - 0.5) * 12, (r() - 0.5) * 8, (r() - 0.5) * 12, pr.yaw);
+      };
+      const y = pr.y,
+        A = this.audio.ctx ? this.audio : null;
+      if (pr.kind === 'fence') {
+        for (const sd of [-1, 1]) piece('box', pr.x + c * sd * 1.2, y + 0.55, pr.z + s * sd * 1.2, 0.11, 1.2, 0.11, 0x5a4632);
+        for (const hy of [0.45, 0.92]) for (const sd of [-1, 1]) piece('box', pr.x + c * sd * 0.62, y + hy, pr.z + s * sd * 0.62, 1.25, 0.11, 0.045, 0x7d6449);
+        if (A) A.burst('bandpass', 1300, 2, 0.14, 0.14), A.tone('triangle', 240, 90, 0.06, 0.16);
+      } else if (pr.kind === 'crate') {
+        const n = pr.stack === 2 ? 2 : 1;
+        for (let k = 0; k < n; k++) for (let i = 0; i < 6; i++) piece('box', pr.x + (r() - 0.5) * 0.6, y + 0.4 + k * 0.8, pr.z + (r() - 0.5) * 0.6, 0.8, 0.16, 0.03, i % 2 ? 0xa07848 : 0x6e5236, 2);
+        if (A) A.burst('bandpass', 1700, 2.5, 0.12, 0.1), A.burst('bandpass', 900, 2, 0.08, 0.16, 0.04);
+      } else if (pr.kind === 'barrel') {
+        D.spawn('cyl', pr.x, y + 0.45, pr.z, 0.6, 0.9, 0.6, 0x4a5a6a, b.vx * 0.9, 1.2 + sp * 0.1, b.vz * 0.9, (r() - 0.5) * 6, 0, (r() - 0.5) * 6, 0);
+        if (A) A.tone('square', 330, 170, 0.07, 0.3), A.burst('highpass', 2600, 1, 0.05, 0.2);
+      } else if (pr.kind === 'post') {
+        piece('box', pr.x, y + 0.55, pr.z, 0.11, 1.15, 0.11, 0xe8e6df, 2.2);
+        if (A) A.burst('bandpass', 2000, 3, 0.1, 0.08);
+      } else if (pr.kind === 'sapling') {
+        // the young tree snaps at the base and topples the way the truck was going
+        const k = pr.s || 1,
+          fx = b.vx / (sp || 1),
+          fz = b.vz / (sp || 1);
+        D.spawn('cyl', pr.x + fx * 0.6, y + 1.2 * k, pr.z + fz * 0.6, 0.08 * k, 2.4 * k, 0.08 * k, 0x4a3726, fx * 1.2, 0.5, fz * 1.2, fz * 3.2, 0, -fx * 3.2, 0);
+        D.spawn('cone', pr.x + fx * 0.9, y + 1.6 * k, pr.z + fz * 0.9, 1.3 * k, 1.9 * k, 1.3 * k, 0x2f4428, fx * 1.6, 0.6, fz * 1.6, fz * 3.0, 0, -fx * 3.0, 0);
+        if (A) A.burst('bandpass', 2400, 3, 0.12, 0.09), A.burst('bandpass', 700, 1.5, 0.08, 0.3, 0.05);
+      }
+      if (pr.kind !== 'post') this.cam.shake = Math.max(this.cam.shake, 0.25);
     }
     // recovery boards on the ground under the driven wheels, nose of each board ahead of the tyre
     layBoards(v) {
@@ -1475,6 +1516,7 @@
         v.flooded = 0;
         for (const w of v.wheels) w.clog = 0;
         if (v.model.mudMap) v.model.mudMap.clear();
+        if (v.model.undent) v.model.undent(1);
         this.hud.toast(`Repaired, refuelled and hosed down${cost ? ' · ' + DR.fmtMoney(cost) : ''}`, 'good');
       } else if (a.id === 'refuel') {
         const cost = P.spend(this.serviceCost(v, false));
@@ -1979,6 +2021,26 @@
       this.rope.update(v, this.hintAnchor, this.t);
       this.strap.update(this.fleet);
       this.people.update(dt, this.t, this.camera, this.fleet, v);
+      // smashed props: hide them and throw their pieces; dents into the bodies that took hits
+      const bq = this.W.brokenQ;
+      if (bq && bq.length) for (const b of bq.splice(0)) this.smash(b);
+      this.debris.update(dt, this.T);
+      for (const f of this.fleet)
+        if (f.dents && f.dents.length) {
+          if (f.model.dent) for (const d of f.dents.slice(0, 3)) f.model.dent(d);
+          f.dents.length = 0;
+        }
+      // props come back a few minutes later, once nobody is near
+      this.propT = (this.propT || 0) + dt;
+      if (this.propT > 5) {
+        this.propT = 0;
+        const now = performance.now();
+        for (const pr of this.W.props || [])
+          if (pr.broken && now - pr.brokenAt > 180000 && Math.hypot(pr.x - v.pos.x, pr.z - v.pos.z) > 60) {
+            this.W.restoreProp(pr);
+            this.scenery.showProp(pr, true);
+          }
+      }
       // the driver's view hears the cab; the wide view sits further from the truck
       this.audio.interior = this.cam.mode === 1;
       this.audio.extGain = CAM_VIEWS[this.cam.view].id === 'wide' ? 0.8 : CAM_VIEWS[this.cam.view].id === 'close' ? 1.08 : 1;

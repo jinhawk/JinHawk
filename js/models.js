@@ -341,17 +341,19 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       fn(-1);
     }
     // pick(center) -> true sends a part to group2 (used for cabs that rock on their mounts)
-    build(group, mats, group2, pick) {
+    // pick(center) -> 0 (group), 1 or true (group2) or 2 (group3)
+    build(group, mats, group2, pick, group3) {
       const out = {};
       const c = new V3();
       for (const k in this.parts) {
-        const lists = [[], []];
+        const lists = [[], [], []];
         for (const part of this.parts[k]) {
           let side = 0;
           if (pick) {
             if (!part.geo.boundingBox) part.geo.computeBoundingBox();
             part.geo.boundingBox.getCenter(c).applyMatrix4(part.m);
-            side = pick(c) ? 1 : 0;
+            const r = pick(c);
+            side = r === true ? 1 : r === 2 && group3 ? 2 : r ? 1 : 0;
           }
           lists[side].push(part);
         }
@@ -361,7 +363,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
           mesh.castShadow = k !== 'glass' && k !== 'lens';
           mesh.receiveShadow = k !== 'glass';
           if (k === 'glass') mesh.renderOrder = 3;
-          (side ? group2 : group).add(mesh);
+          (side === 2 ? group3 : side ? group2 : group).add(mesh);
           out[k] = mesh;
         });
       }
@@ -893,6 +895,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     ctx.antenna = [-1.0, 2.35, 0.12, 1.4];
     ctx.beaconAt = [0.7, 2.36, 0.35];
     ctx.cab = { pivot: [0, 0.05, 0.75], test: (c) => c.y > 0.05 && c.z > -0.06 && c.z < 1.52 };
+    ctx.flex = { z: -0.12, y: 0.2 };
     ctx.solid = [[0, 1, 0], [2, 3, 0]];
   }
 
@@ -1036,6 +1039,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     ctx.decal = { x: 1.155, y: 0.85, z: 1.4, w: 1.0 };
     ctx.plates = [{ x: 0, y: -0.08, z: 4.455, w: 0.5, ry: 0 }, { x: 0, y: 0.35, z: -4.245, w: 0.48, ry: Math.PI }];
     ctx.cab = { pivot: [0, 0.2, 1.42], test: (c) => c.y > 0.2 && c.z > 0.5 && c.z < 2.36 };
+    ctx.flex = { z: 0.42, y: 0.3 };
     ctx.solid = [[0, 1, -0.3], [2, 3, -0.3], [4, 5, -0.3]];
   }
 
@@ -1112,6 +1116,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     ctx.decal = { x: 1.265, y: 1.3, z: 2.45, w: 1.05 };
     ctx.plates = [{ x: 0, y: 0.05, z: 6.035, w: 0.52, ry: 0 }, { x: 0, y: 0.6, z: -5.995, w: 0.5, ry: Math.PI }];
     ctx.cab = { pivot: [0, 0.95, 2.45], test: (c) => c.y > 0.95 && c.z > 1.45 && c.z < 3.45 && Math.abs(c.x) < 1.3 };
+    ctx.flex = { z: 1.32, y: 0.6 };
     ctx.solid = [[0, 1, -0.35], [2, 3, -0.35], [4, 5, -0.35], [6, 7, -0.35]];
   }
 
@@ -1409,6 +1414,118 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     return U;
   }
 
+  // Dents: body panels pushed in round a hit. d: { p (truck frame), n (into the truck), k (size) }.
+  // A shared geometry is copied the first time its mesh is dented; repairs pull panels back out.
+  const _dw = new V3(),
+    _dn = new V3(),
+    _dp = new V3(),
+    _dl = new V3(),
+    _di = new THREE.Matrix4();
+  function makeDentable(model, root, mats) {
+    const set = new Set(mats.filter(Boolean));
+    model.dentMeshes = [];
+    root.traverse((o) => {
+      if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && set.has(o.material)) model.dentMeshes.push(o);
+    });
+    model.dent = (d) => {
+      const g = model.group;
+      g.updateMatrixWorld(true);
+      _dw.copy(d.p).applyMatrix4(g.matrixWorld);
+      _dn.copy(d.n).transformDirection(g.matrixWorld);
+      const R = 0.32 + 0.16 * d.k,
+        depth = Math.min(0.14, 0.03 + 0.034 * d.k);
+      for (const mesh of model.dentMeshes) {
+        let geo = mesh.geometry;
+        if (!geo.boundingSphere) geo.computeBoundingSphere();
+        _di.copy(mesh.matrixWorld).invert();
+        _dp.copy(_dw).applyMatrix4(_di);
+        if (_dp.distanceTo(geo.boundingSphere.center) > geo.boundingSphere.radius + R) continue;
+        _dl.copy(_dn).transformDirection(_di);
+        const P0 = geo.attributes.position.array;
+        // any vertex in reach at all?
+        let near = false;
+        for (let i = 0; i < P0.length && !near; i += 3) near = (P0[i] - _dp.x) ** 2 + (P0[i + 1] - _dp.y) ** 2 + (P0[i + 2] - _dp.z) ** 2 < R * R;
+        if (!near) continue;
+        if (!mesh.userData.dentOwn) {
+          mesh.geometry = geo = geo.clone();
+          mesh.userData.dentOwn = true;
+          mesh.userData.orig = geo.attributes.position.array.slice();
+          const N0 = geo.attributes.normal;
+          mesh.userData.origN = new Float32Array(N0.count * 3);
+          for (let i = 0; i < N0.count; i++) {
+            mesh.userData.origN[i * 3] = N0.getX(i);
+            mesh.userData.origN[i * 3 + 1] = N0.getY(i);
+            mesh.userData.origN[i * 3 + 2] = N0.getZ(i);
+          }
+        }
+        const A = geo.attributes.position.array,
+          O = mesh.userData.orig,
+          N = geo.attributes.normal;
+        for (let i = 0; i < A.length; i += 3) {
+          const dx = A[i] - _dp.x,
+            dy = A[i + 1] - _dp.y,
+            dz = A[i + 2] - _dp.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > R * R) continue;
+          const f = 1 - d2 / (R * R);
+          // creases: the push varies a little from point to point
+          const push = depth * f * f * (0.7 + 0.6 * ((i * 0.2061) % 1));
+          A[i] += _dl.x * push;
+          A[i + 1] += _dl.y * push;
+          A[i + 2] += _dl.z * push;
+          // the dented surface slopes down into the hollow: tilt this point's normal toward the
+          // middle of the dent (the slope of the push across the surface), leave the rest alone
+          const vi = i / 3;
+          let nx = N.getX(vi),
+            ny = N.getY(vi),
+            nz = N.getZ(vi);
+          const dn = dx * nx + dy * ny + dz * nz;
+          const tx = dx - dn * nx,
+            ty = dy - dn * ny,
+            tz = dz - dn * nz;
+          const sl = (4 * depth * f) / (R * R);
+          nx -= tx * sl;
+          ny -= ty * sl;
+          nz -= tz * sl;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          N.setXYZ(vi, nx / nl, ny / nl, nz / nl);
+          const ex = A[i] - O[i],
+            ey = A[i + 1] - O[i + 1],
+            ez = A[i + 2] - O[i + 2];
+          const e = Math.hypot(ex, ey, ez);
+          if (e > 0.2) {
+            const k = 0.2 / e;
+            A[i] = O[i] + ex * k;
+            A[i + 1] = O[i + 1] + ey * k;
+            A[i + 2] = O[i + 2] + ez * k;
+          }
+        }
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.normal.needsUpdate = true;
+      }
+    };
+    // f: share of the dents taken out (1 = good as new)
+    model.undent = (f) => {
+      for (const mesh of model.dentMeshes) {
+        if (!mesh.userData.dentOwn) continue;
+        const A = mesh.geometry.attributes.position.array,
+          O = mesh.userData.orig,
+          N = mesh.geometry.attributes.normal,
+          ON = mesh.userData.origN;
+        for (let i = 0; i < A.length; i++) A[i] += (O[i] - A[i]) * f;
+        for (let i = 0; i < N.count; i++) {
+          const x = N.getX(i) + (ON[i * 3] - N.getX(i)) * f,
+            y = N.getY(i) + (ON[i * 3 + 1] - N.getY(i)) * f,
+            z = N.getZ(i) + (ON[i * 3 + 2] - N.getZ(i)) * f;
+          const l = Math.hypot(x, y, z) || 1;
+          N.setXYZ(i, x / l, y / l, z / l);
+        }
+        mesh.geometry.attributes.position.needsUpdate = true;
+        N.needsUpdate = true;
+      }
+    };
+  }
+
   // a seated person at each noted driver's seat, in the driver group (hidden in the driver's view)
   function seatDrivers(spots, group, id) {
     const out = [];
@@ -1620,7 +1737,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
         g.add(kg);
         kinds[k] = kg;
       }
-      (mt.cab ? cab : body).add(g);
+      (mt.cab ? cab : model.flex && mt.z < model.flexZ ? model.flex.children[0] : body).add(g);
       return kinds;
     });
   }
@@ -1886,6 +2003,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     setHarePaint(model, look);
     addSupplyMounts(model, spec, hMounts, bm, body, body);
     model.drivers = hDrivers;
+    makeDentable(model, body, ['Body_Paint', 'Paint_Mod', 'Metal', 'Metal_2', 'Base_Black', 'Metall', 'Plastic'].map((k) => hm.byName[k]).concat([bm.frame, bm.trim]));
     model.setPaint = (lk) => setHarePaint(model, lk);
     model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
     model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
@@ -1974,7 +2092,12 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     }
     // a cab on rubber mounts gets its own group; unibody trucks rock as a whole
     let cabPivot = null,
-      cab = null;
+      cab = null,
+      flexPivot = null,
+      flexRear = null;
+    // a long ladder frame twists behind the cab (the physics drives the angle)
+    const fz = ctx.flex ? (spec.flexZ !== undefined ? spec.flexZ : ctx.flex.z) : -1e9;
+    const atZ = (z) => (flexRear && z < fz ? flexRear : body);
     if (ctx.cab) {
       cabPivot = new THREE.Group();
       cabPivot.position.fromArray(ctx.cab.pivot);
@@ -1983,11 +2106,19 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       cab.position.fromArray(ctx.cab.pivot).multiplyScalar(-1);
       cabPivot.add(cab);
       body.add(cabPivot);
-      B.build(body, mats, cab, ctx.cab.test);
+      if (ctx.flex) {
+        flexPivot = new THREE.Group();
+        flexPivot.position.set(0, ctx.flex.y, fz);
+        flexRear = new THREE.Group();
+        flexRear.position.set(0, -ctx.flex.y, -fz);
+        flexPivot.add(flexRear);
+        body.add(flexPivot);
+      }
+      B.build(body, mats, cab, (c) => (ctx.cab.test(c) ? 1 : c.z < fz ? 2 : 0), flexRear);
       // steering wheel, wipers and anything else already parented to the body inside the cab
       const c = new V3();
       for (const o of body.children.slice()) {
-        if (o === cabPivot || o.isMesh) continue;
+        if (o === cabPivot || o === flexPivot || o.isMesh) continue;
         if (ctx.cab.test(c.copy(o.position))) cab.add(o);
       }
     } else B.build(body, mats);
@@ -2001,7 +2132,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     const PB = new Builder(),
       PC = new Builder();
     const mounts = buildParts(spec, DR.partFits(spec.id), PB, PC);
-    PB.build(body, mats);
+    PB.build(body, mats, null, (c) => (c.z < fz ? 2 : 0), flexRear);
     PC.build(cabRoot, mats);
     // door decals
     if (ctx.decal) {
@@ -2013,7 +2144,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
         g.applyMatrix4(M4(s * d.x, d.y, d.z, 0, s * (Math.PI / 2), 0));
         const m = new THREE.Mesh(g, dm);
         m.renderOrder = 2;
-        (ctx.cab && ctx.cab.test(new V3(s * d.x, d.y, d.z)) ? cabRoot : body).add(m);
+        (ctx.cab && ctx.cab.test(new V3(s * d.x, d.y, d.z)) ? cabRoot : atZ(d.z)).add(m);
       }
     }
     // number plates
@@ -2021,7 +2152,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       const pm = DR.mudify(new THREE.MeshStandardMaterial({ map: plateTexture(spec.name.split(' ')[0].toUpperCase() + ' ' + look.num), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }), U, 1);
       const g = new THREE.PlaneGeometry(pl.w, pl.w * 0.22);
       g.applyMatrix4(M4(pl.x, pl.y, pl.z, 0, pl.ry || 0, 0));
-      body.add(new THREE.Mesh(g, pm));
+      atZ(pl.z).add(new THREE.Mesh(g, pm));
     }
     // tyres: geometry per wheel size, rims mirrored for the left side
     const tireStyle = spec.tyreStyle !== undefined ? spec.tyreStyle : look.tire || 0;
@@ -2077,7 +2208,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       sg.position.set(s.x, s.y, s.z);
       sg.rotation.set(0, Math.PI / 2, s.rx || 0);
       sg.traverse((o) => (o.castShadow = true));
-      body.add(sg);
+      atZ(s.z).add(sg);
     }
     // axle housings on solid axles (follow the wheels)
     const axles = [];
@@ -2238,7 +2369,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       antenna = { a1, a2, x: 0, z: 0, vx: 0, vz: 0 };
     }
     const cargoG = new THREE.Group();
-    body.add(cargoG);
+    (flexRear || body).add(cargoG);
     group.traverse((o) => {
       if (o.isMesh && o.material !== mats.glass) o.castShadow = true;
     });
@@ -2261,6 +2392,8 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       cargo: { kind: null, n: 0, units: [] },
       wipeT: 0,
       cabPivot,
+      flex: flexPivot,
+      flexZ: fz,
       antenna,
       shocks,
       spec,
@@ -2273,6 +2406,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     };
     addSupplyMounts(model, spec, mounts, mats, body, cabRoot);
     model.drivers = drivers;
+    makeDentable(model, body, [mats.paint, mats.paint2, mats.trim, mats.frame]);
     model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
     model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
     return model;
@@ -2299,11 +2433,25 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
   }
 
   const _a = new V3(),
-    _b = new V3();
+    _b = new V3(),
+    _fa = new V3();
+  // a body-space point on the twisted rear frame
+  function flexed(m, p, tw) {
+    const py = m.flex.position.y,
+      dy = p.y - py,
+      c = Math.cos(tw),
+      s = Math.sin(tw);
+    return _fa.set(p.x * c - dy * s, py + p.x * s + dy * c, p.z);
+  }
   function updateModel(m, v, dt, t, o) {
     o = o || {};
     // the driver turns the wheel and looks into the corner
     if (m.drivers && m.driverG && m.driverG.visible) for (const d of m.drivers) DR.posePerson(d, 'seated', t, { steer: v.steerVal || 0 });
+    // frame twist: the rear of a long frame turns about its centre line, and its suspension
+    // mounts go with it (fy lifts a rear wheel's mount by the twist)
+    const tw = m.flex ? v.twist || 0 : 0;
+    if (m.flex) m.flex.rotation.z = tw;
+    const fy = (w) => (tw && w.rear ? tw * w.x : 0);
     // wheels: position from the suspension, spin and steer
     for (let i = 0; i < v.wheels.length; i++) {
       const w = v.wheels[i],
@@ -2312,7 +2460,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       // sidewalls bulge under load: squash the tyre a few percent and keep it on the ground
       const sq = w.grounded ? DR.clamp((w.N / (v.N0 || 1) - 1) * 0.03, -0.008, 0.05) : 0;
       hub.scale.set(1, 1 - sq, 1);
-      hub.position.set(w.x, w.y - w.s - sq * p.userData.r, w.z);
+      hub.position.set(w.x, w.y + fy(w) - w.s - sq * p.userData.r, w.z);
       if (dt) w.spin = ((w.spin || 0) + w.omega * dt) % TAU;
       p.rotation.set(w.spin || 0, w.steerA || 0, 0);
     }
@@ -2320,33 +2468,35 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     for (const a of m.axles) {
       const L = v.wheels[a.l],
         R = v.wheels[a.r];
-      const yl = L.y - L.s,
-        yr = R.y - R.s;
+      const yl = L.y + fy(L) - L.s,
+        yr = R.y + fy(R) - R.s;
       a.g.position.set((L.x + R.x) / 2, (yl + yr) / 2, L.z + a.dz * 0);
       a.g.rotation.z = Math.atan2(yl - yr, L.x - R.x);
     }
     // shocks and arms stretch to the hubs
     for (const l of m.links) {
       const w = v.wheels[l.wi];
-      _b.set(w.x + l.off.x, w.y - w.s + l.off.y, w.z + l.off.z);
-      _a.subVectors(_b, l.a);
+      _b.set(w.x + l.off.x, w.y + fy(w) - w.s + l.off.y, w.z + l.off.z);
+      const la = tw && w.rear ? flexed(m, l.a, tw) : l.a;
+      _a.subVectors(_b, la);
       const len = _a.length() || 1e-3;
-      l.m.position.copy(l.a);
+      l.m.position.copy(la);
       l.m.scale.set(l.rad, len, l.rad);
       l.m.quaternion.setFromUnitVectors(_up, _a.divideScalar(len));
     }
     // shocks telescope: the damper body stays on the hub, the shaft slides out of it
     for (const sh of m.shocks) {
       const w = v.wheels[sh.wi];
-      _b.set(w.x + sh.off.x, w.y - w.s + sh.off.y, w.z + sh.off.z);
-      _a.subVectors(sh.a, _b);
+      _b.set(w.x + sh.off.x, w.y + fy(w) - w.s + sh.off.y, w.z + sh.off.z);
+      const sa = tw && w.rear ? flexed(m, sh.a, tw) : sh.a;
+      _a.subVectors(sa, _b);
       const len = _a.length() || 1e-3;
       _a.divideScalar(len);
       const bodyLen = Math.min(len * 0.95, 0.24 + m.spec.restLen * 0.5);
       sh.body.position.copy(_b);
       sh.body.quaternion.setFromUnitVectors(_up, _a);
       sh.body.scale.set(sh.rad * 1.25, bodyLen, sh.rad * 1.25);
-      sh.boot.position.copy(sh.a);
+      sh.boot.position.copy(sa);
       sh.boot.quaternion.setFromUnitVectors(_up, _a.clone().negate());
       sh.boot.scale.set(sh.rad * 1.05, Math.max(0.02, len - bodyLen) * 0.35, sh.rad * 1.05);
       sh.shaft.position.copy(_b);
@@ -2361,10 +2511,11 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     // leaf springs bend between the frame hangers and the axle
     for (const lf of m.leaves) {
       const w = v.wheels[lf.wi];
-      _b.set(lf.x, w.y - w.s + w.r * 0.28, w.z);
-      _a.subVectors(_b, lf.a);
+      _b.set(lf.x, w.y + fy(w) - w.s + w.r * 0.28, w.z);
+      const fa = tw && w.rear ? flexed(m, lf.a, tw) : lf.a;
+      _a.subVectors(_b, fa);
       const len = _a.length() || 1e-3;
-      lf.g.position.copy(lf.a);
+      lf.g.position.copy(fa);
       lf.g.quaternion.setFromUnitVectors(_up, _a.divideScalar(len));
       lf.g.scale.set(1, len, 1);
     }

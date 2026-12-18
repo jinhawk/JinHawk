@@ -139,6 +139,7 @@
       role: 'Medium 4x4 cargo truck with dropsides. Fast on the roads, carries two pallets of crates, barrels or planks, and has locking diffs.',
       mass: 4200,
       size: [2.3, 2.7, 6.3],
+      flexZ: -0.12,
       wheelR: 0.55,
       wheelW: 0.36,
       Iw: 20,
@@ -250,6 +251,7 @@
       role: 'Long-nosed 6x6 timber truck with log bunks and a snorkel. Slow on the climbs when loaded, but it hauls logs, stone and pallets.',
       mass: 9800,
       size: [2.5, 2.9, 8.3],
+      flexZ: 0.42,
       wheelR: 0.63,
       wheelW: 0.46,
       Iw: 46,
@@ -309,6 +311,7 @@
       role: 'Long-bonnet 8x8 heavy hauler with twin stacks and a full-length bed. Three bundles of logs, a monster winch, and a thirst to match.',
       mass: 16000,
       size: [2.8, 3.3, 11.2],
+      flexZ: 1.32,
       wheelR: 0.74,
       wheelW: 0.56,
       Iw: 78,
@@ -699,6 +702,8 @@
             steer: ax.steer || 0,
             drive: ax.drive,
             left: side > 0,
+            // behind the point where a long ladder frame twists
+            rear: sp.flexZ !== undefined && ax.z < sp.flexZ,
             s: sp.restLen,
             comp: 0,
             prevComp: 0,
@@ -737,6 +742,7 @@
       this.up = Object.assign({}, up);
       const fuelFrac = this.fuel / this.spec.fuelCap;
       this.spec = DR.buildSpec(this.base, this.up);
+      this.flexKt = undefined;
       this.fuel = Math.min(this.spec.fuelCap, fuelFrac * this.spec.fuelCap);
       if (!this.spec.diffLock) this.diff = false;
       this.setCargo(this.cargo.kind, this.cargo.n);
@@ -766,6 +772,7 @@
       this.shiftUp = true;
       this.brk = 0;
       this.bump = 0;
+      this.twist = 0;
       this.lights = false;
       this.towedBy = null;
       this.clog = 0;
@@ -1003,6 +1010,7 @@
             kdx = dx;
           }
         }
+        if (w.rear) sc += this.twist * w.x;
         const L = sp.restLen;
         if (sc >= L) {
           if (w.grounded && w.prevComp > 0.05 && (w.cv || 0) < -1.2) this.topOut = Math.max(this.topOut || 0, -w.cv);
@@ -1075,6 +1083,27 @@
         const d = (L.comp - R.comp) * sp.k * (sp.arb !== undefined ? sp.arb : 0.2);
         L.N = Math.max(0, L.N + d);
         R.N = Math.max(0, R.N - d);
+      }
+      // frame flex: a long ladder frame is a torsion spring between the front and rear axles.
+      // When the axles cross (one front wheel up, the opposite rear wheel up) the rear of the
+      // frame twists after its axle, which evens out the wheel loads and keeps all the tyres
+      // pulling. Plain body roll twists nothing: each axle then carries its share of the moment.
+      if (sp.flexZ !== undefined) {
+        if (this.flexKt === undefined) {
+          let nr = 0;
+          for (const ax of sp.axles) if (ax.z < sp.flexZ) nr++;
+          this.flexShare = nr / sp.axles.length;
+          this.flexKt = 3 * sp.k * (sp.track / 2) ** 2 * nr;
+        }
+        let Mf = 0,
+          Mr = 0;
+        for (const w of this.wheels) {
+          if (!w.grounded) continue;
+          if (w.rear) Mr += w.N * w.x;
+          else Mf += w.N * w.x;
+        }
+        const tw = DR.clamp((Mr * (1 - this.flexShare) - Mf * this.flexShare) / this.flexKt, -0.09, 0.09);
+        this.twist += (tw - this.twist) * Math.min(1, dt * 18);
       }
       const nGe = Math.max(1, nG);
       for (const w of this.wheels) {
@@ -1520,6 +1549,20 @@
               }
             }
             n.set(ex * c.c - ez * c.s, 0, ex * c.s + ez * c.c);
+          }
+          // a fence, crate, drum, post or sapling gives way if the truck comes in hard enough:
+          // it is smashed, and the truck loses only the momentum it hands over
+          if (c.dest) {
+            if (c.dest.broken) continue;
+            tF.copy(C).addScaledVector(n, -R);
+            this.pointVel(tF, v);
+            const vn0 = v.dot(n);
+            if (vn0 < 0 && this.mass * -vn0 > c.dest.str) {
+              W.breakProp(c.dest, this.vel);
+              this.vel.addScaledVector(n, (-vn0 * c.dest.m) / (c.dest.m + this.mass));
+              this.bump = Math.max(this.bump || 0, 0.8);
+              continue;
+            }
           }
           const corr = Math.min(pen, 0.5) * (c.owner ? 0.4 : 0.8);
           this.pos.addScaledVector(n, corr);

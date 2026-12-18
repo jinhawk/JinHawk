@@ -167,6 +167,7 @@
         ['Flooding the swamps', () => this.genSwamps()],
         ['Planting the taiga', () => this.genForest()],
         ['Building camps', () => this.genStructures()],
+        ['Putting up fences', () => this.genProps()],
         ['Hiding supply caches', () => this.genCaches()],
       ];
     }
@@ -1077,6 +1078,38 @@
       for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) this.cgrid[b * GN + a].push(c);
       this.colliders.push(c);
     }
+    removeCollider(c) {
+      const GC = this.GC,
+        GN = this.GN;
+      const rot = c.type === 2 && c.s !== 0;
+      const ex = c.type === 2 ? (rot ? Math.hypot(c.hx, c.hz) : c.hx) : c.r;
+      const ez = c.type === 2 ? (rot ? Math.hypot(c.hx, c.hz) : c.hz) : c.r;
+      const a0 = DR.clamp(Math.floor((c.x - ex) / GC), 0, GN - 1),
+        a1 = DR.clamp(Math.floor((c.x + ex) / GC), 0, GN - 1);
+      const b0 = DR.clamp(Math.floor((c.z - ez) / GC), 0, GN - 1),
+        b1 = DR.clamp(Math.floor((c.z + ez) / GC), 0, GN - 1);
+      for (let b = b0; b <= b1; b++)
+        for (let a = a0; a <= a1; a++) {
+          const cell = this.cgrid[b * GN + a];
+          const i = cell.indexOf(c);
+          if (i >= 0) cell.splice(i, 1);
+        }
+      const j = this.colliders.indexOf(c);
+      if (j >= 0) this.colliders.splice(j, 1);
+    }
+    // a truck smashed a prop: it leaves the collision grid and is queued for the debris
+    breakProp(prop, vel) {
+      if (prop.broken) return;
+      prop.broken = true;
+      prop.brokenAt = performance.now();
+      this.removeCollider(prop.col);
+      (this.brokenQ || (this.brokenQ = [])).push({ prop, vx: vel.x, vy: vel.y, vz: vel.z });
+    }
+    restoreProp(prop) {
+      if (!prop.broken) return;
+      prop.broken = false;
+      this.addCollider(prop.col);
+    }
     query(x, z, r, out) {
       out.length = 0;
       const GC = this.GC,
@@ -1416,6 +1449,116 @@
           if (this.query(x, z, 2.2, []).some((c) => Math.hypot(c.x - x, c.z - z) < (c.r || 2) + 1.6)) continue;
           this.caches.push({ id: this.caches.length, x, y: h, z });
           break;
+        }
+      }
+    }
+
+    // Things a truck can smash: rail fences round the yards, crates and oil drums at the camps,
+    // marker posts on the outside of mountain bends, and saplings along the forest roads.
+    // str: the momentum (kg m/s into it) that breaks it; m: its mass, for the knock to the truck.
+    genProps() {
+      const T = this.T,
+        M = DR.MAT,
+        r = DR.rng(this.seed * 13 + 77);
+      this.props = [];
+      const KIND = {
+        fence: { str: 2600, m: 45 },
+        crate: { str: 1300, m: 30 },
+        barrel: { str: 2300, m: 70 },
+        post: { str: 1500, m: 10 },
+        sapling: { str: 3400, m: 60 },
+      };
+      const clear = (x, z, rad) => {
+        const q = this.query(x, z, rad + 1.5, []);
+        for (const c of q) {
+          const dx = x - c.x,
+            dz = z - c.z;
+          const ext = c.type === 2 ? Math.hypot(c.hx, c.hz) : c.r;
+          if (Math.hypot(dx, dz) < ext + rad) return false;
+        }
+        return T.height(x, z) > this.waterAt(x, z) + 0.15;
+      };
+      const add = (kind, x, z, yaw, extra) => {
+        const K = KIND[kind];
+        const y = T.height(x, z);
+        const pr = Object.assign({ kind, x, y, z, yaw, str: K.str, m: K.m, broken: false }, extra || {});
+        let col;
+        // box colliders turn the same way as the mesh: its local x runs along (cos yaw, -sin yaw)
+        if (kind === 'fence') col = { type: 2, x, z, y0: y - 0.2, y1: y + 1.15, hx: 1.2, hz: 0.07, c: Math.cos(yaw), s: -Math.sin(yaw) };
+        else if (kind === 'crate') col = { type: 2, x, z, y0: y - 0.1, y1: y + 0.8 * (pr.stack || 1), hx: 0.4, hz: 0.4, c: Math.cos(yaw), s: -Math.sin(yaw) };
+        else col = { type: 0, x, z, y: y - 0.3, h: kind === 'sapling' ? 3 : kind === 'post' ? 1.4 : 1.2, r: kind === 'barrel' ? 0.31 : 0.08 };
+        col.dest = pr;
+        pr.col = col;
+        this.addCollider(col);
+        this.props.push(pr);
+        return pr;
+      };
+      // yards: a rail fence round part of each yard, kept off the roads and the buildings;
+      // crates and drums by the sheds
+      for (const l of this.locations) {
+        if (l.tower || l.id === 'relay') continue;
+        const R = l.pad + 4;
+        const n = Math.floor((2 * Math.PI * R) / 2.45);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const x = l.x + Math.cos(a) * R,
+            z = l.z + Math.sin(a) * R;
+          if (this.roadDist(x, z) < 5 || !clear(x, z, 1.3)) continue;
+          if (T.matAt(x, z) === M.DEEP || Math.abs(T.height(x, z) - l.y) > 2.2) continue;
+          // the segment runs round the yard, along the tangent of the ring (-sin a, cos a)
+          add('fence', x, z, Math.atan2(-Math.cos(a), -Math.sin(a)));
+        }
+        for (let k = 0; k < 7; k++) {
+          const a = r() * Math.PI * 2,
+            d = l.pad * (0.45 + r() * 0.4);
+          const x = l.x + Math.cos(a) * d,
+            z = l.z + Math.sin(a) * d;
+          if (this.roadDist(x, z) < 4 || !clear(x, z, 1.2)) continue;
+          if (k % 3 === 2) {
+            add('barrel', x, z, 0);
+            if (clear(x + 0.7, z, 0.4)) add('barrel', x + 0.7, z + 0.1, 0);
+          } else {
+            add('crate', x, z, r() * 1.5, { stack: r() < 0.4 ? 2 : 1 });
+          }
+        }
+      }
+      // marker posts on the outside of the bends of mountain roads and the ledge
+      for (const road of this.roads) {
+        if (road.type !== 3) continue;
+        const P = road.path;
+        for (let i = 4; i < P.length - 4; i += 3) {
+          const a = P[i - 3],
+            b = P[i],
+            c = P[i + 3];
+          const turn = (b.tx * c.tz - b.tz * c.tx) + (a.tx * b.tz - a.tz * b.tx);
+          if (Math.abs(turn) < 0.12) continue;
+          const sd = turn > 0 ? -1 : 1;
+          const lat = sd * 2.7;
+          const x = b.x - b.tz * lat,
+            z = b.z + b.tx * lat;
+          if (this.roadDist(x, z) < 2.2 || !clear(x, z, 0.4)) continue;
+          if (this.props.length && this.props[this.props.length - 1].kind === 'post' && Math.hypot(this.props[this.props.length - 1].x - x, this.props[this.props.length - 1].z - z) < 12) continue;
+          add('post', x, z, Math.atan2(b.tx, b.tz));
+        }
+      }
+      // young trees close beside the forest roads
+      for (const road of this.roads) {
+        if (road.type === 4 || road.type === 3) continue;
+        const hw = road.type === 1 ? 2.05 : 1.3;
+        let st = 20 + r() * 30,
+          i = 0;
+        const P = road.path;
+        while (st < road.length - 20) {
+          while (i < P.length - 1 && P[i].s < st) i++;
+          const p = P[i];
+          st += 25 + r() * 45;
+          if (this.desertAt(p.x, p.z) > 0.2 || this.locations.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < l.pad + 8)) continue;
+          const lat = (r() < 0.5 ? -1 : 1) * (hw + 1.1 + r() * 1.6);
+          const x = p.x - p.tz * lat,
+            z = p.z + p.tx * lat;
+          const mt = T.matAt(x, z);
+          if ((mt !== M.GRASS && mt !== M.MOSS && mt !== M.DIRT) || !clear(x, z, 0.8)) continue;
+          add('sapling', x, z, r() * 6.283, { s: 0.8 + r() * 0.5 });
         }
       }
     }

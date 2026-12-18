@@ -667,6 +667,93 @@
   }
   DR.Rope = Rope;
 
+  // Debris from smashed props: planks, posts and rails, drums, saplings. Each piece flies, spins,
+  // bounces and slides on the terrain, settles, and after a while sinks away. One instanced mesh
+  // per shape, scaled per piece.
+  class Debris {
+    constructor(scene, n) {
+      this.n = n;
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      const mk = (geo) => {
+        const im = new THREE.InstancedMesh(geo, mat, n);
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        const z = new THREE.Matrix4().makeScale(0, 0, 0);
+        for (let i = 0; i < n; i++) {
+          im.setMatrixAt(i, z);
+          im.setColorAt(i, new THREE.Color(1, 1, 1));
+        }
+        im.castShadow = true;
+        im.frustumCulled = false;
+        scene.add(im);
+        return { im, free: Array.from({ length: n }, (_, i) => n - 1 - i) };
+      };
+      this.shapes = { box: mk(new THREE.BoxGeometry(1, 1, 1)), cyl: mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 12)), cone: mk(new THREE.ConeGeometry(0.5, 1, 8)) };
+      this.items = [];
+      this.m = new THREE.Matrix4();
+      this.dq = new THREE.Quaternion();
+      this.ax = new THREE.Vector3();
+    }
+    spawn(shape, x, y, z, sx, sy, sz, hex, vx, vy, vz, wx, wy, wz, yaw) {
+      const S = this.shapes[shape];
+      if (!S || !S.free.length) return;
+      const i = S.free.pop();
+      S.im.setColorAt(i, new THREE.Color(hex));
+      S.im.instanceColor.needsUpdate = true;
+      this.items.push({
+        S,
+        i,
+        p: new THREE.Vector3(x, y, z),
+        q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw || 0),
+        v: new THREE.Vector3(vx, vy, vz),
+        w: new THREE.Vector3(wx, wy, wz),
+        s: new THREE.Vector3(sx, sy, sz),
+        r: Math.max(sx, sy, sz) * 0.35,
+        life: 32,
+        rest: 0,
+      });
+    }
+    update(dt, T) {
+      const m = this.m,
+        dq = this.dq,
+        ax = this.ax;
+      for (let k = this.items.length - 1; k >= 0; k--) {
+        const it = this.items[k];
+        it.life -= dt;
+        if (it.life <= 0) {
+          it.S.im.setMatrixAt(it.i, m.makeScale(0, 0, 0));
+          it.S.im.instanceMatrix.needsUpdate = true;
+          it.S.free.push(it.i);
+          this.items.splice(k, 1);
+          continue;
+        }
+        if (it.rest < 1) {
+          it.v.y -= 9.81 * dt;
+          it.p.addScaledVector(it.v, dt);
+          const wl = it.w.length();
+          if (wl > 1e-3) {
+            dq.setFromAxisAngle(ax.copy(it.w).divideScalar(wl), wl * dt);
+            it.q.premultiply(dq);
+          }
+          const g = T.height(it.p.x, it.p.z) + it.r;
+          if (it.p.y < g) {
+            it.p.y = g;
+            if (it.v.y < 0) it.v.y *= -0.28;
+            it.v.x *= 0.6;
+            it.v.z *= 0.6;
+            it.w.multiplyScalar(0.55);
+            if (it.v.lengthSq() < 0.15 && it.w.lengthSq() < 0.5) it.rest += dt * 3;
+          }
+        }
+        // the last seconds: sink into the ground
+        const sink = it.life < 3 ? (3 - it.life) * 0.25 : 0;
+        m.compose(ax.set(it.p.x, it.p.y - sink, it.p.z), it.q, it.s);
+        it.S.im.setMatrixAt(it.i, m);
+        it.S.im.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+  DR.Debris = Debris;
+
   // Synthesised sound: engines, gear shifts, air brakes, suspension clunks and rattles, gravel crunch,
   // sand hiss, mud squelch, tyre hum, water, winch, rain and a reverse beeper on the big trucks.
   //
