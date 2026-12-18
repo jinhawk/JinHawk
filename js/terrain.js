@@ -456,6 +456,15 @@
 float trH(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float trN(vec2 x){ vec2 i = floor(x), f = fract(x); vec2 u = f*f*f*(f*(f*6.0-15.0)+10.0);
   return mix(mix(trH(i), trH(i+vec2(1.0,0.0)), u.x), mix(trH(i+vec2(0.0,1.0)), trH(i+vec2(1.0,1.0)), u.x), u.y); }
+// cellular noise: distances to the nearest and second-nearest feature point (clods, crack networks)
+vec2 trCell(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 r = g + vec2(trH(i + g), trH(i + g + 17.3)) - f;
+    float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return vec2(sqrt(d1), sqrt(d2)); }
 `;
   DR.makeTerrainMaterial = function (detailTex) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
@@ -488,6 +497,13 @@ float tMid = 1.0 - smoothstep(25.0, 90.0, tViewD);
 float nLump = tMid > 0.0 ? trN(vXZ * 2.2) * 0.6 + trN(vXZ * 5.3 + 7.1) * 0.3 + trN(vXZ * 11.0 + 3.3) * 0.1 * tNear : 0.5;
 float nStone = tNear > 0.0 ? trN(vXZ * 14.0 + 1.7) : 0.5;
 float rip = 0.5 + 0.5 * sin(dot(vXZ, vec2(1.1, 2.7)) * 2.4 + dA.r * 5.0 + dB.b * 3.0);
+// mud up close: crumbly clods (about 6 cm) everywhere, and on the drier crests a crust split by
+// a network of cracks (about 30 cm cells); wet and rained-on mud closes the cracks up
+vec2 cellA = (tMud > 0.02 && tNear > 0.0) ? trCell(vXZ * 15.0) : vec2(0.5, 1.0);
+vec2 cellB = (tMud > 0.02 && tMid > 0.0) ? trCell(vXZ * 3.2 + 5.0) : vec2(0.5, 1.0);
+float tCrumb = (1.0 - smoothstep(0.05, 0.45, cellA.x)) * tNear * tMud;
+float tDry = (1.0 - max(vWet, uRain)) * smoothstep(0.45, 0.78, nLump);
+float tCrack = (1.0 - smoothstep(0.0, 0.07, cellB.y - cellB.x)) * tDry * tMud * tMid;
 // rain collects in the wheel lanes and the low spots of mud
 float tPud = max(clamp(vSurf.z, 0.0, 1.0), uRain * smoothstep(0.52, 0.72, dB.g * 0.7 + dA.b * 0.5) * max(tLane * (1.0 - tGrav * 0.5), tMud * 0.8));
 tPud = max(tPud, tMud * uRain * smoothstep(0.32, 0.18, nLump) * 0.9);
@@ -508,8 +524,11 @@ diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain)
   vec3 grass = vec3(0.085, 0.1, 0.035) * (0.7 + 0.6 * dA.r);
   c = mix(c, grass, tTrail * tCrown * smoothstep(0.25, 0.55, dB.b + dA.r * 0.4) * 0.85);
   c = mix(c, grass * 1.1, tEdge * smoothstep(0.45, 0.7, dB.r + dA.b * 0.3) * 0.55 * (1.0 - tMud));
-  // mud: dark wet slop in the hollows, lighter drying crust on the lumps
+  // mud: dark wet slop in the hollows, lighter drying crust on the lumps, patches that lean red or
+  // grey, pale crumbs, dark cracks in the crust
   c = mix(c, c * mix(0.7, 1.22, smoothstep(0.35, 0.75, nLump)), tMud);
+  c *= mix(vec3(1.0), mix(vec3(0.94, 0.97, 1.02), vec3(1.1, 0.96, 0.86), trN(vXZ * 0.12 + 3.0)), tMud);
+  c *= 1.0 + tCrumb * 0.2 - tCrack * 0.5;
   // sand: wind ripples with pale crests; red rock: darker cracks and lichen-free grain
   c *= 1.0 + tSand * (rip - 0.5) * 0.12 * tMid;
   c *= 1.0 - tRed * (smoothstep(0.3, 0.12, nStone) * 0.25 * tNear + smoothstep(0.42, 0.2, nLump) * 0.12);
@@ -522,6 +541,7 @@ diffuseColor.rgb *= (0.62 + 0.76*dA.r) * (0.78 + 0.44*dB.g) * (1.0 - 0.16*uRain)
           '#include <roughnessmap_fragment>',
           `float roughnessFactor = mix(roughness, 0.22 + 0.25*dA.b, smoothstep(0.38, 0.95, max(vWet, uRain*0.62)));
 roughnessFactor = mix(roughnessFactor, 0.32 + 0.5 * smoothstep(0.35, 0.75, nLump), tMud * (0.6 + 0.4 * max(vWet, uRain)));
+roughnessFactor = min(1.0, roughnessFactor + tCrumb * 0.15 + tCrack * 0.2);
 roughnessFactor -= tLane * 0.08;
 roughnessFactor = mix(roughnessFactor, 0.95, tSand * (1.0 - vWet));
 roughnessFactor = mix(roughnessFactor, 0.06, tPud);`
@@ -533,6 +553,7 @@ roughnessFactor = mix(roughnessFactor, 0.06, tPud);`
   // bump: lumpy mud, stony gravel, gentle grass; standing water is flat
   float bh = tMud * nLump * 0.07 * tMid + (tGrav * 0.016 + tCrown * 0.008) * nStone * tNear + max(0.0, 1.0 - tMud - tGrav) * nLump * 0.015 * tMid;
   bh += tSand * rip * 0.018 * tMid + tRed * (nLump * 0.05 + nStone * 0.012 * tNear) * tMid;
+  bh += tCrumb * 0.012 - tCrack * 0.02;
   bh *= 1.0 - tPud;
   vec2 dH = vec2(dFdx(bh), dFdy(bh));
   vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);

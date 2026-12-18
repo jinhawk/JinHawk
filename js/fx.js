@@ -3,6 +3,60 @@
   'use strict';
   const DR = window.DR;
 
+  // Four irregular mud splats in a 2x2 atlas: a ragged lump with satellite drops and specks,
+  // grain in the colour channels, a crisp mask in alpha. Drawn once.
+  let splatTex = null;
+  function mudSplats() {
+    if (splatTex) return splatTex;
+    const S = 256,
+      T = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let t = 0; t < 4; t++) {
+      const ox = (t % 2) * T + T / 2,
+        oy = Math.floor(t / 2) * T + T / 2;
+      c.fillStyle = '#fff';
+      // main lump: a jagged ring of points
+      c.beginPath();
+      const n = 16 + ((rnd() * 6) | 0);
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const r = T * (0.24 + rnd() * 0.15 + (i % 3 === 0 ? rnd() * 0.08 : 0));
+        const x = ox + Math.cos(a) * r,
+          y = oy + Math.sin(a) * r * (0.75 + t * 0.06);
+        if (i === 0) c.moveTo(x, y);
+        else c.quadraticCurveTo(ox + Math.cos(a - 0.15) * r * 1.12, oy + Math.sin(a - 0.15) * r * 0.95, x, y);
+      }
+      c.fill();
+      // drops and specks thrown off the lump
+      for (let i = 0; i < 9; i++) {
+        const a = rnd() * Math.PI * 2,
+          d = T * (0.3 + rnd() * 0.16),
+          r = T * (0.015 + rnd() * 0.045);
+        c.beginPath();
+        c.arc(ox + Math.cos(a) * d, oy + Math.sin(a) * d, r, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    // grain: darker pits and lighter crumbs inside the shapes (alpha kept)
+    const img = c.getImageData(0, 0, S, S),
+      d = img.data;
+    for (let i = 0; i < S * S; i++) {
+      const x = i % S,
+        y = (i / S) | 0;
+      const g = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) * Math.cos(y * 1.1 + x * 0.3)) * (0.75 + rnd() * 0.25);
+      const v = Math.round(255 * Math.min(1, g));
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    }
+    c.putImageData(img, 0, 0);
+    splatTex = new THREE.CanvasTexture(cv);
+    splatTex.colorSpace = THREE.NoColorSpace;
+    return splatTex;
+  }
+
   class Particles {
     constructor(scene, n) {
       this.n = n;
@@ -16,32 +70,38 @@
       this.drag = new Float32Array(n);
       this.grav = new Float32Array(n);
       this.baseA = new Float32Array(n);
+      this.seed = new Float32Array(n);
       this.next = 0;
       for (let i = 0; i < n; i++) this.pos[i * 3 + 1] = -999;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('col', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('seed', new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(256, 30, 256), 1000);
       this.mat = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 400 } }]),
-        vertexShader: `attribute float size; attribute vec4 col; varying vec4 vCol; uniform float uScale;
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 400 }, uSplat: { value: null } }]),
+        vertexShader: `attribute float size; attribute vec4 col; attribute float seed; varying vec4 vCol; varying float vSeed; uniform float uScale;
           #include <fog_pars_vertex>
-          void main(){ vCol = col; vec4 mvPosition = modelViewMatrix*vec4(position,1.0);
+          void main(){ vCol = col; vSeed = seed; vec4 mvPosition = modelViewMatrix*vec4(position,1.0);
             gl_PointSize = size*uScale/max(0.1,-mvPosition.z); gl_Position = projectionMatrix*mvPosition;
             #include <fog_vertex>
           }`,
-        fragmentShader: `varying vec4 vCol;
+        fragmentShader: `varying vec4 vCol; varying float vSeed; uniform sampler2D uSplat;
           #include <fog_pars_fragment>
           void main(){ vec2 d = gl_PointCoord-0.5; float r = dot(d,d); if(r>0.25) discard;
-            // near-opaque particles (mud lumps) get a ragged crisp edge; the rest are soft puffs
+            // near-opaque particles are mud: a splat from the atlas, turned to its own angle, with
+            // a wet highlight on the side facing up; the rest are soft puffs of spray and smoke
             float hard = step(0.88, vCol.a);
-            float seed = fract((vCol.r + vCol.g) * 731.0 + gl_PointCoord.x * 0.0);
-            float ang = atan(d.y, d.x);
-            float rim = 0.25 * (0.62 + 0.2 * sin(ang * 3.0 + seed * 40.0) + 0.12 * sin(ang * 5.0 + seed * 17.0));
-            if (hard > 0.5 && r > rim) discard;
-            float a = mix(1.0 - r * 3.2, 1.0, hard);
-            vec3 c = vCol.rgb * mix(1.0, 1.05 - (d.x + d.y) * 0.3, hard);
+            float ang = vSeed * 43.98;
+            vec2 rd = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * d;
+            vec2 tile = vec2(mod(floor(vSeed * 4.0), 2.0), floor(mod(vSeed * 4.0, 4.0) / 2.0)) * 0.5;
+            vec4 sp = texture2D(uSplat, tile + (rd + 0.5) * 0.5);
+            if (hard > 0.5 && sp.a < 0.5) discard;
+            float a = mix((1.0 - r * 3.2) * mix(0.75, 1.0, sp.r), 1.0, hard);
+            float lit = 1.08 - (d.x + d.y) * 0.35;
+            float wetHi = hard * smoothstep(0.22, 0.05, length(d + vec2(0.12, 0.14))) * 0.35;
+            vec3 c = vCol.rgb * mix(1.0, lit * (0.75 + 0.35 * sp.r), hard) + wetHi;
             gl_FragColor = vec4(c, vCol.a * a);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -51,6 +111,7 @@
         depthWrite: false,
         fog: true,
       });
+      this.mat.uniforms.uSplat.value = mudSplats();
       this.points = new THREE.Points(g, this.mat);
       this.points.frustumCulled = false;
       this.points.renderOrder = 2;
@@ -79,6 +140,7 @@
       this.grow[i] = opt && opt.grow ? opt.grow : 0;
       this.drag[i] = opt && opt.drag ? opt.drag : 0.4;
       this.grav[i] = opt && opt.grav !== undefined ? opt.grav : 9;
+      this.seed[i] = Math.random();
     }
     update(dt, T) {
       const P = this.pos,
@@ -114,6 +176,7 @@
       g.attributes.position.needsUpdate = true;
       g.attributes.col.needsUpdate = true;
       g.attributes.size.needsUpdate = true;
+      g.attributes.seed.needsUpdate = true;
     }
   }
   DR.Particles = Particles;
