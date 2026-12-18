@@ -21,6 +21,7 @@
       id: 'otter',
       name: 'Otter swamp buggy',
       cvt: true,
+      partsNone: ['visor'],
       role: 'Tube-frame buggy on four huge balloon tyres. Floats over bogs and swims across ponds, but skates on wet rock and carries nothing.',
       mass: 950,
       size: [2.3, 1.7, 3.5],
@@ -74,6 +75,7 @@
     hare: {
       id: 'hare',
       name: 'Hare 4x4',
+      roofRack: true,
       role: 'Short-wheelbase 4x4 on coil-sprung live axles: low range, a winch and huge axle articulation. One pallet of crates rides in the back. Open diffs until you fit lockers.',
       mass: 2050,
       size: [1.8, 1.95, 4.15],
@@ -190,6 +192,7 @@
     beaver: {
       id: 'beaver',
       name: 'Beaver forestry tractor',
+      partsNone: ['front', 'sides'],
       role: 'Four equal giant tyres, four-wheel steering, a dozer blade and the strongest winch in the valley. Slow, but nothing stops it.',
       mass: 7000,
       size: [2.5, 3.1, 5.7],
@@ -412,6 +415,112 @@
     ctis: { name: 'Air-down kit', price: 1200, rank: 2, info: 'Drop the tyre pressure from the dash: floats in mud and sand, slower on roads.' },
   };
 
+  // Bolt-on parts fitted at Khan Bahadar Autos, one per slot. Each shows on the truck and can change
+  // its weight (kg on the Hare, scaled with the truck), how much of a knock it soaks up on one side
+  // (protect: share of the damage taken away), and how many supplies it can carry. Bought parts stay
+  // with the truck and can be swapped back at no cost.
+  DR.PARTS = {
+    front: {
+      name: 'Front',
+      icon: 'front',
+      items: [
+        { id: 'stock', name: 'Stock bumper', price: 0, info: 'The bumper the truck left the factory with.' },
+        { id: 'steel', name: 'Steel bumper', price: 900, rank: 1, kg: 45, protect: { front: 0.3 }, info: 'Plate-steel bumper with recovery shackles. Shrugs off knocks that would fold the stock one.' },
+        { id: 'bullbar', name: 'Bullbar bumper', price: 1600, rank: 2, kg: 75, protect: { front: 0.5, belly: 0.1 }, slots: 1, info: 'A heavy tubular bullbar with an under-guard and a cradle for one supply. Takes trees and rocks head on.' },
+      ],
+    },
+    visor: {
+      name: 'Sunvisor',
+      icon: 'visor',
+      items: [
+        { id: 'none', name: 'No visor', price: 0, info: 'Bare windscreen.' },
+        { id: 'visor', name: 'Sunvisor', price: 250, rank: 1, kg: 6, info: 'Keeps the low sun and the rain off the windscreen.' },
+        { id: 'lamps', name: 'Sunvisor with lamps', price: 650, rank: 2, kg: 10, lamps: true, info: 'A visor with four spot lamps built in: lights up the trail well ahead at night.' },
+      ],
+    },
+    roof: {
+      name: 'Roof',
+      icon: 'roof',
+      items: [
+        { id: 'none', name: 'Bare roof', price: 0, info: 'Nothing up top: the lowest centre of gravity.' },
+        { id: 'rack', name: 'Roof rack', price: 700, rank: 1, kg: 35, slots: 4, high: 1, info: 'A steel ladder rack for four supplies. Weight up high makes the truck roll a little more.' },
+        { id: 'expedition', name: 'Expedition rack', price: 1500, rank: 2, kg: 60, slots: 6, high: 1.6, info: 'A full-length caged rack with side rails, for six supplies on long runs.' },
+      ],
+    },
+    rear: {
+      name: 'Rear',
+      icon: 'rear',
+      items: [
+        { id: 'stock', name: 'Stock rear', price: 0, info: 'The factory tailgate.' },
+        { id: 'cans', name: 'Jerrycan carrier', price: 500, rank: 1, kg: 18, slots: 2, protect: { rear: 0.15 }, info: 'Swing-out holders for two supplies on the back corners.' },
+        { id: 'ladder', name: 'Ladder and rear bar', price: 850, rank: 2, kg: 40, slots: 1, protect: { rear: 0.35 }, info: 'A tubular rear bar with a roof ladder and one supply mount. Guards the back when you reverse into things.' },
+      ],
+    },
+    sides: {
+      name: 'Sides',
+      icon: 'sides',
+      items: [
+        { id: 'none', name: 'No sliders', price: 0, info: 'The sills take whatever they hit.' },
+        { id: 'steps', name: 'Side steps', price: 300, rank: 1, kg: 14, protect: { side: 0.1 }, info: 'Steps under the doors: a little protection for the sills.' },
+        { id: 'sliders', name: 'Rock sliders', price: 850, rank: 2, kg: 38, protect: { side: 0.4, belly: 0.15 }, info: 'Tube sliders bolted to the frame: rocks and stumps slide along the steel, not the body.' },
+      ],
+    },
+    flaps: {
+      name: 'Mud flaps',
+      icon: 'flaps',
+      items: [
+        { id: 'none', name: 'No mud flaps', price: 0, info: 'Mud goes where the tyres throw it.' },
+        { id: 'flaps', name: 'Mud flaps', price: 200, rank: 1, kg: 5, mudK: 0.7, info: 'Rubber flaps behind the wheels: far less mud plastered up the body.' },
+      ],
+    },
+    susp: {
+      name: 'Suspension',
+      icon: 'susp',
+      items: [
+        { id: 'stock', name: 'Stock suspension', price: 0, info: 'Factory springs and dampers.' },
+        { id: 'travel', name: 'Long-travel kit', price: 1400, rank: 2, kg: 20, travel: 1.25, k: 0.85, arb: 0.45, info: 'Longer, softer springs and long dampers: the axles flex much further and the tyres stay on the ground over ruts and rocks. Rolls more on side slopes.' },
+        { id: 'heavy', name: 'Heavy-duty springs', price: 1100, rank: 1, kg: 25, travel: 0.95, k: 1.3, arb: 1.4, info: 'Stiff springs for heavy loads: sits level with a full bed, flexes less.' },
+      ],
+    },
+    rims: {
+      name: 'Rims',
+      icon: 'rims',
+      items: [
+        { id: 'stock', name: 'Stock rims', price: 0, info: 'The factory wheels.' },
+        { id: 'steel', name: 'Modular steel', price: 400, rank: 1, kg: 8, style: 'steel', info: 'Pressed steel wheels with round holes: tough and easy to beat straight.' },
+        { id: 'beadlock', name: 'Beadlock', price: 1100, rank: 2, kg: 16, style: 'beadlock', bead: true, info: 'A bolted ring clamps the tyre to the rim, so it stays on at very low pressure: the air-down kit works even better.' },
+        { id: 'spoke', name: 'Five-spoke alloy', price: 700, rank: 1, kg: 0, style: 'spoke', info: 'Light alloy wheels with five broad spokes.' },
+      ],
+    },
+  };
+  // supplies ride in the slots that parts add (two fit behind the seats of any truck)
+  DR.SLOT_BASE = 2;
+  DR.SUPPLY = {
+    fuel: { name: 'Fuel can', price: 40, info: 'Diesel in a jerrycan: tops up the tank anywhere.' },
+    repair: { name: 'Repair kit', price: 120, info: 'Tools and spares: fixes a quarter of the damage, anywhere.' },
+    boards: { name: 'Recovery boards', price: 80, info: 'Traction boards: when stuck, slide them under the tyres for a few seconds of grip.' },
+  };
+  // the parts a truck can take in a slot: no bumpers in front of the Beaver's blade, no visor on
+  // the open buggy; the Hare's own roof rack comes with it
+  DR.partsFor = function (base, cat) {
+    const C = DR.PARTS[cat];
+    if (base.partsNone && base.partsNone.includes(cat)) return [C.items[0]];
+    if (cat === 'roof' && base.roofRack)
+      return C.items
+        .filter((i) => i.id !== 'rack')
+        .map((i) =>
+          i.id === 'none'
+            ? Object.assign({}, i, { name: 'Stock roof rack', slots: 4, high: 1, info: 'The rack the truck came with: room for four supplies among its own crates and cans.' })
+            : Object.assign({}, i, { kg: 25, info: 'Builds the stock rack up into a full cage with two lamps: room for six supplies.' })
+        );
+    return C.items;
+  };
+  DR.partOf = function (base, up, cat) {
+    const items = DR.partsFor(base, cat),
+      id = up && up.parts && up.parts[cat];
+    return items.find((i) => i.id === id) || items[0];
+  };
+
   // Upgrades fitted at the garage
   DR.UPGRADES = {
     tires: { name: 'Tyres', levels: ['All-terrain', 'Mud-terrain', 'Extreme mud', 'Sand paddle', 'Rock crawler'], price: [0, 900, 2200, 1400, 1800], rank: [1, 1, 3, 2, 2] },
@@ -496,6 +605,34 @@
       sp.mudGrip *= 1 + (ts - 1) * 0.8;
       sp.top *= ts;
     }
+    // bolt-on parts: weight (scaled to the truck), protection, supply slots, suspension kits
+    const scale = DR.clamp(base.mass / 2050, 0.5, 4);
+    sp.protect = { front: 0, rear: 0, side: 0, belly: up.skid ? 0.45 : 0 };
+    sp.slots = DR.SLOT_BASE;
+    sp.parts = {};
+    sp.mudK = 1;
+    sp.arb = 0.2;
+    let high = 0;
+    for (const cat in DR.PARTS) {
+      const it = DR.partOf(base, up, cat);
+      sp.parts[cat] = it.id;
+      if (it.kg) sp.mass += it.kg * scale;
+      if (it.slots) sp.slots += it.slots;
+      if (it.high) high += it.high * it.kg * scale;
+      if (it.protect) for (const d in it.protect) sp.protect[d] = Math.min(0.75, sp.protect[d] + it.protect[d]);
+      if (it.mudK) sp.mudK *= it.mudK;
+      if (it.lamps) sp.visorLamps = true;
+      if (it.style) sp.rimStyle = it.style;
+      if (it.bead) sp.beadlock = true;
+      if (it.travel) {
+        sp.restLen *= it.travel;
+        sp.k *= it.k;
+        sp.c *= Math.sqrt(it.k);
+        sp.arb *= it.arb;
+      }
+    }
+    // a loaded roof rack lifts the centre of mass a little: the truck leans more in corners
+    sp.comLift = high / sp.mass;
     const look = {};
     if (up.paint) look.paint = DR.PAINTS[up.paint] ? DR.PAINTS[up.paint].hex : null;
     if (up.roof !== undefined && DR.ROOFS[up.roof]) look.roof = DR.ROOFS[up.roof].v;
@@ -738,6 +875,12 @@
       left.set(1, 0, 0).applyQuaternion(this.quat);
       this.F.set(0, -G * m, 0);
       this.Tq.set(0, 0, 0);
+      // weight carried high (a loaded roof rack) acts above the centre of mass: more lean when tilted
+      if (sp.comLift) {
+        tE.set(0, sp.comLift, 0).applyQuaternion(this.quat);
+        tF.set(0, -G * m, 0);
+        this.Tq.add(tE.cross(tF));
+      }
       for (let i = 0; i < this.ext.length; i += 6) {
         tA.set(this.ext[i], this.ext[i + 1], this.ext[i + 2]);
         tB.set(this.ext[i + 3], this.ext[i + 4], this.ext[i + 5]);
@@ -912,8 +1055,10 @@
         if (soft) mu *= sp.mudGrip * (1 + 0.12 * (this.wiggle || 0));
         if (w.mat === DR.MAT.SAND) mu *= (sp.sandGrip || 1) * (this.airDown ? 1.22 : 1);
         else if (w.mat === DR.MAT.ROCK || w.mat === DR.MAT.REDROCK || w.mat === DR.MAT.GRAVEL) mu *= sp.rockGrip || 1;
-        if (this.airDown && soft) mu *= 1.08;
+        if (this.airDown && soft) mu *= (this.spec.beadlock ? 1.13 : 1.08);
         if (w.water) mu *= 0.88;
+        // recovery boards under the tyres: a few metres of firm footing
+        if (this.boardT > 0 && w.driven) mu = Math.max(mu, 0.95 * sp.grip) * 1.35;
         mu *= 1 - rain * RAIN_MU[w.mat];
         mu *= 1 - 0.24 * w.clog;
         // a heavily loaded tyre grips a little less per kilo than a light one
@@ -927,7 +1072,7 @@
         const L = this.wheels[a],
           R = this.wheels[a + 1];
         if (!L.grounded || !R.grounded) continue;
-        const d = (L.comp - R.comp) * sp.k * 0.2;
+        const d = (L.comp - R.comp) * sp.k * (sp.arb !== undefined ? sp.arb : 0.2);
         L.N = Math.max(0, L.N + d);
         R.N = Math.max(0, R.N - d);
       }
@@ -1142,7 +1287,11 @@
         if (vt > 1e-4) tD.addScaledVector(tC, -Math.min(muC * Fn, (vt * m) / 6 / dt) / vt);
         this.addForce(tD, wp);
         if (p[1] < 0.2) this.belly++;
-        if (-vn > 5.5) this.hurt((-vn - 5.5) * (sp.skid && p[1] < 0.2 ? 1.2 : 3.5));
+        if (-vn > 5.5) {
+          const belly = p[1] < 0.2;
+          this.hurt((-vn - 5.5) * (sp.skid && belly ? 1.2 : 3.5), belly ? 'belly' : p[2] > sp.size[2] * 0.3 ? 'front' : p[2] < -sp.size[2] * 0.3 ? 'rear' : 'side');
+          this.dent(p, tN, -vn - 5.5, true);
+        }
         if (soft && vt > 0.1) T.deform(wp.x, wp.z, 0.55, DR.MATP[mat].depth, 0.003, 6, 0, tC.x / vt, tC.z / vt);
       }
 
@@ -1289,12 +1438,28 @@
         this.lpm = lpm;
       } else this.lpm = 0;
       this.odo += Math.abs(vF) * dt;
+      if (this.boardT > 0) {
+        this.boardD = (this.boardD || 0) + Math.abs(vF) * dt;
+        this.boardT = this.boardD > 4.5 ? 0 : this.boardT - dt;
+      }
       if (mudWheels) this.mud = Math.min(1, this.mud + dt * 0.012 * mudWheels * Math.min(3, Math.abs(vF) + 0.3 * Math.abs(this.wheels[0].slip)));
       if (this.submerged > 0.05) this.mud = Math.max(0, this.mud - dt * 0.08 * this.submerged);
     }
 
-    hurt(amount) {
-      this.damage = Math.min(this.spec.dmgMax, this.damage + amount);
+    // Remember where the body was hit, in the truck's own frame, for the model to dent:
+    // p the contact point (world, or a local [x,y,z] when local), n pointing into the truck.
+    dent(p, n, k, local) {
+      if (!this.dents) this.dents = [];
+      if (this.dents.length > 16 || k < 0.3) return;
+      qInv.copy(this.quat).invert();
+      const lp = local ? new V3(p[0], p[1], p[2]) : new V3().subVectors(p, this.pos).applyQuaternion(qInv);
+      const ln = new V3().copy(n).applyQuaternion(qInv).normalize();
+      this.dents.push({ p: lp, n: ln, k: Math.min(3, k) });
+    }
+    // dir: which side took the knock, so bumpers, sliders and skid plates can soak some of it up
+    hurt(amount, dir) {
+      const pr = dir && this.spec.protect ? this.spec.protect[dir] || 0 : 0;
+      this.damage = Math.min(this.spec.dmgMax, this.damage + amount * (1 - pr));
     }
 
     collide() {
@@ -1373,6 +1538,7 @@
             tF.multiplyScalar(-1 / (this._dt || 1 / 120));
             c.owner.addExternal(tF, P);
             c.owner.awake = 2;
+            if (-vn > 2.6) c.owner.dent(P, tE.copy(n).negate(), (-vn - 2.6) * 0.8);
           }
           this.pointVel(P, v);
           v.addScaledVector(n, -v.dot(n));
@@ -1385,8 +1551,13 @@
             this.impulse(tF, P);
           }
           if (-vn > 2.2) {
-            this.hurt((-vn - 2.2) * sp.dmgK);
+            // which side was hit: the contact normal in the truck's own frame
+            qInv.copy(this.quat).invert();
+            tE.copy(n).applyQuaternion(qInv);
+            const dir = tE.z < -0.6 ? 'front' : tE.z > 0.6 ? 'rear' : 'side';
+            this.hurt((-vn - 2.2) * sp.dmgK, dir);
             this.impact = Math.max(this.impact, -vn);
+            this.dent(P, n, -vn - 2.2);
           }
         }
       }

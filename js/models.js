@@ -518,6 +518,9 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       green: std({ color: 0x3f5a34, roughness: 0.6 }, 0.8, 1),
       disc: std({ color: 0x8a8682, roughness: 0.35, metalness: 0.85 }, 1.2, 1.6),
       rubber: std({ color: 0x151515, roughness: 0.8 }, 1.2, 0.5),
+      accent: std({ color: 0xb8401e, roughness: 0.5, metalness: 0.35 }, 1.2, 1.2),
+      canRed: std({ color: 0x8c1c12, roughness: 0.55, metalness: 0.3 }, 1.2, 1.4),
+      board: std({ color: 0xe0a81a, roughness: 0.6 }, 1.3, 0.8),
     };
   }
 
@@ -568,10 +571,43 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     const barrel = new THREE.CylinderGeometry(br, br, w * 0.82, 22, 1, true);
     barrel.rotateZ(Math.PI / 2);
     parts.push({ geo: barrel, m: new THREE.Matrix4() });
-    // dished face on the outside (+x)
-    const face = new THREE.CylinderGeometry(br * 0.98, br * 0.9, 0.04, 22, 1);
-    face.rotateZ(Math.PI / 2);
-    parts.push({ geo: face, m: M4(w * 0.22, 0, 0) });
+    // dished face on the outside (+x); five-spoke alloys have spokes instead of a plain dish
+    if (style !== 'spoke') {
+      const face = new THREE.CylinderGeometry(br * 0.98, br * 0.9, 0.04, 22, 1);
+      face.rotateZ(Math.PI / 2);
+      parts.push({ geo: face, m: M4(w * 0.22, 0, 0) });
+    } else {
+      const spoke = new THREE.BoxGeometry(0.05, br * 0.86, r * 0.16);
+      spoke.translate(0, br * 0.48, 0);
+      for (let i = 0; i < 5; i++) parts.push({ geo: spoke, m: M4(w * 0.26, 0, 0, (i / 5) * TAU, 0, 0) });
+      const lip = new THREE.CylinderGeometry(br * 0.99, br * 0.99, 0.05, 24, 1, true);
+      lip.rotateZ(Math.PI / 2);
+      parts.push({ geo: lip, m: M4(w * 0.3, 0, 0) });
+    }
+    if (style === 'steel') {
+      // pressed steel: a ring of round holes and a raised centre
+      const hole = new THREE.CylinderGeometry(r * 0.07, r * 0.07, 0.05, 10);
+      hole.rotateZ(Math.PI / 2);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + 0.2;
+        parts.push({ geo: hole, m: M4(w * 0.235, Math.cos(a) * br * 0.66, Math.sin(a) * br * 0.66, 0, 0, 0, 0.5, 1, 1) });
+      }
+      const boss = new THREE.CylinderGeometry(r * 0.3, r * 0.34, 0.05, 16);
+      boss.rotateZ(Math.PI / 2);
+      parts.push({ geo: boss, m: M4(w * 0.26, 0, 0) });
+    }
+    if (style === 'beadlock') {
+      // the clamping ring bolted round the outer lip
+      const ringB = new THREE.TorusGeometry(br * 0.97, r * 0.05, 6, 28);
+      ringB.rotateY(Math.PI / 2);
+      parts.push({ geo: ringB, m: M4(w * 0.4, 0, 0) });
+      const bb = new THREE.CylinderGeometry(r * 0.022, r * 0.022, 0.04, 6);
+      bb.rotateZ(Math.PI / 2);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * TAU;
+        parts.push({ geo: bb, m: M4(w * 0.43, Math.cos(a) * br * 0.97, Math.sin(a) * br * 0.97) });
+      }
+    }
     const ring = new THREE.TorusGeometry(br * 0.98, r * 0.035, 6, 24);
     ring.rotateY(Math.PI / 2);
     parts.push({ geo: ring, m: M4(w * 0.36, 0, 0) });
@@ -1367,6 +1403,209 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     return U;
   }
 
+  // ---------------------------------------------------------------- bolt-on parts (Khan Bahadar Autos)
+  // Where parts mount on each truck, in the body frame: the face of the front bumper, the cab roof,
+  // the back, the sills between the wheels and the top of the windscreen. null: nothing fits there.
+  const FITS = {
+    otter: { s: 0.75, front: { z: 1.9, y: 0.16, w: 1.0 }, roof: { y: 1.5, z0: -0.74, z1: 0.5, w: 1.04 }, rear: { z: -1.86, y: 0.42, w: 0.92 }, sill: { y: 0.1, z0: -0.5, z1: 0.5, x: 0.52 }, visor: null },
+    hare: { s: 1, front: { z: 2.22, y: 0.0, w: 1.64 }, roof: { y: 1.42, z0: -1.75, z1: 0.45, w: 1.3 }, rear: { z: -2.02, y: 0.3, w: 1.5 }, sill: { y: -0.12, z0: -0.6, z1: 0.6, x: 0.7 }, visor: { y: 1.24, z: 0.74, w: 1.3 } },
+    hareI: { s: 1, front: { z: 1.96, y: 0.16, w: 1.74 }, roof: { y: 1.5, top: 1.89, z0: -1.7, z1: 0.3, w: 1.5, stock: true }, rear: { z: -2.04, y: 0.55, w: 1.7 }, sill: { y: 0.04, z0: -0.78, z1: 0.62, x: 0.91 }, visor: { y: 1.46, z: 0.47, w: 1.48 } },
+    badger: { s: 1.15, front: { z: 3.45, y: -0.1, w: 2.2 }, roof: { y: 2.36, z0: 0.06, z1: 1.38, w: 2.1 }, rear: { z: -3.2, y: 0.56, w: 2.1 }, sill: { y: 0.02, z0: 0.1, z1: 1.28, x: 1.1 }, visor: { y: 2.3, z: 1.52, w: 2.0 } },
+    beaver: { s: 1.2, front: null, roof: { y: 3.0, z0: -0.9, z1: 0.54, w: 1.56 }, rear: { z: -2.8, y: 0.72, w: 1.7 }, sill: null, visor: { y: 2.97, z: 0.64, w: 1.5 } },
+    moose: { s: 1.25, front: { z: 4.5, y: -0.06, w: 2.42 }, roof: { y: 2.34, z0: 0.64, z1: 2.12, w: 2.2 }, rear: { z: -4.26, y: 0.38, w: 2.4 }, sill: { y: 0.14, z0: 0.64, z1: 2.16, x: 1.16 }, visor: { y: 2.33, z: 2.3, w: 2.2 } },
+    bear: { s: 1.4, front: { z: 6.06, y: 0.12, w: 2.82 }, roof: { y: 2.76, z0: 1.62, z1: 3.3, w: 2.4 }, rear: { z: -6.0, y: 0.64, w: 2.6 }, sill: { y: 0.96, z0: 1.62, z1: 3.3, x: 1.27 }, visor: { y: 2.76, z: 3.42, w: 2.4 } },
+  };
+  DR.partFits = (id) => FITS[id] || FITS.hare;
+
+  // Supplies: one small mesh per kind at every mount, shown when the slot holds that kind.
+  function supplyGeos(s) {
+    const can = new Builder();
+    can.rbox('canRed', 0.17 * s, 0.34 * s, 0.25 * s, 0, 0.17 * s, 0, 0.025 * s);
+    can.rbox('canRed', 0.18 * s, 0.02 * s, 0.26 * s, 0, 0.2 * s, 0, 0.01 * s);
+    can.strut('canRed', [0, 0.34 * s, -0.08 * s], [0, 0.38 * s, -0.04 * s], 0.012 * s);
+    can.strut('canRed', [0, 0.38 * s, -0.04 * s], [0, 0.38 * s, 0.04 * s], 0.012 * s);
+    can.cyl('frame', 0.025 * s, 0.05 * s, 0, 0.36 * s, 0.09 * s, 'y', 8);
+    const kit = new Builder();
+    kit.rbox('accent', 0.42 * s, 0.2 * s, 0.24 * s, 0, 0.1 * s, 0, 0.02 * s);
+    kit.box('frame', 0.43 * s, 0.012 * s, 0.245 * s, 0, 0.16 * s, 0);
+    kit.strut('frame', [-0.08 * s, 0.205 * s, 0], [0.08 * s, 0.205 * s, 0], 0.01 * s);
+    for (const x of [-0.17, 0.17]) kit.box('chrome', 0.03 * s, 0.03 * s, 0.01 * s, x * s, 0.15 * s, 0.123 * s);
+    const brd = new Builder();
+    for (let i = 0; i < 2; i++) {
+      brd.rbox('board', 0.3 * s, 0.035 * s, 0.95 * s, 0, (0.02 + i * 0.04) * s, 0, 0.012 * s);
+      for (let k = -3; k <= 3; k++) brd.box('board', 0.24 * s, 0.012 * s, 0.025 * s, 0, (0.042 + i * 0.04) * s, k * 0.12 * s);
+    }
+    return { fuel: can, repair: kit, boards: brd };
+  }
+
+  // Parts for a spec (spec.parts holds the fitted id per category), into two builders: B for the
+  // chassis, C for whatever rides with the cab. Returns the supply mounts [{x,y,z,ry,cab}].
+  function buildParts(spec, fit, B, C) {
+    const P = spec.parts || {},
+      S = fit.s,
+      mounts = [];
+    const f = fit.front;
+    // ---- front
+    if (f && (P.front === 'steel' || P.front === 'bullbar')) {
+      const w = f.w * 1.02,
+        h = 0.26 * S,
+        d = 0.2 * S,
+        z = f.z + d / 2 - 0.02;
+      B.rbox('frame', w * 0.8, h, d, 0, f.y, z, 0.03);
+      // wings angled back at the ends, recovery shackles
+      B.sym((sd) => {
+        B.rbox('frame', w * 0.12, h * 0.9, d, sd * w * 0.44, f.y, z - d * 0.35, 0.03, 0, sd * 0.45);
+        B.at('accent', new THREE.TorusGeometry(0.05 * S, 0.016 * S, 6, 12), sd * w * 0.28, f.y - h * 0.1, z + d * 0.56, 0, Math.PI / 2, 0);
+      });
+      if (P.front === 'bullbar') {
+        const top = f.y + 0.62 * S,
+          zb = z + d * 0.2;
+        B.sym((sd) => {
+          B.tube('frame', [[sd * w * 0.3, f.y + h / 2, zb], [sd * w * 0.31, f.y + h / 2 + 0.25 * S, zb + 0.03], [sd * w * 0.26, top, zb - 0.05 * S], [sd * w * 0.12, top + 0.02 * S, zb - 0.07 * S]], 0.035 * S, 12);
+          B.strut('frame', [sd * w * 0.3, f.y + 0.28 * S, zb + 0.02], [sd * w * 0.47, f.y + 0.24 * S, zb - 0.18 * S], 0.03 * S);
+        });
+        B.strut('frame', [-w * 0.12, top + 0.02 * S, zb - 0.07 * S], [w * 0.12, top + 0.02 * S, zb - 0.07 * S], 0.035 * S);
+        B.strut('frame', [-w * 0.3, f.y + 0.36 * S, zb + 0.02], [w * 0.3, f.y + 0.36 * S, zb + 0.02], 0.03 * S);
+        // under-guard plate sloping back under the nose
+        B.rbox('frame', w * 0.55, 0.02 * S, 0.5 * S, 0, f.y - h / 2 - 0.04 * S, z - 0.25 * S, 0.01, -0.28);
+        // cradle for one supply on top of the bumper, between the uprights
+        B.rbox('frame', 0.5 * S, 0.02 * S, 0.3 * S, 0, f.y + h / 2 + 0.01, z - 0.02, 0.01);
+        mounts.push({ x: 0, y: f.y + h / 2 + 0.02, z: z - 0.02, ry: Math.PI / 2, cab: false });
+      }
+    }
+    // ---- sunvisor
+    const v = fit.visor;
+    if (v && (P.visor === 'visor' || P.visor === 'lamps')) {
+      C.rbox('trim', v.w, 0.035 * S, 0.3 * S, 0, v.y, v.z + 0.1 * S, 0.012, -0.22);
+      C.sym((sd) => C.box('frame', 0.03, 0.12 * S, 0.06, sd * v.w * 0.42, v.y - 0.04 * S, v.z + 0.02));
+      if (P.visor === 'lamps')
+        for (const k of [-0.36, -0.12, 0.12, 0.36]) {
+          C.cyl('chrome', 0.06 * S, 0.07 * S, k * v.w, v.y + 0.04 * S, v.z + 0.22 * S, 'z', 12);
+          C.cyl('lens', 0.05 * S, 0.02 * S, k * v.w, v.y + 0.04 * S, v.z + 0.26 * S, 'z', 12);
+        }
+    }
+    // ---- roof racks
+    const r = fit.roof;
+    if (r && (P.roof === 'rack' || P.roof === 'expedition' || r.stock)) {
+      const exp = P.roof === 'expedition';
+      const w = r.w * (r.stock ? 1.02 : 0.9),
+        z0 = r.z0 + 0.05,
+        z1 = r.z1 - 0.05,
+        // a stock rack: supplies sit on its floor and a cage builds up from its top rail
+        y = r.stock ? r.top : r.y + 0.1 * S;
+      const zm = (z0 + z1) / 2,
+        L = z1 - z0;
+      if (!r.stock) {
+        // ladder frame on four feet, slats across
+        B.sym((sd) => C.strut('frame', [sd * w / 2, y, z0], [sd * w / 2, y, z1], 0.025 * S));
+        C.strut('frame', [-w / 2, y, z0], [w / 2, y, z0], 0.025 * S);
+        C.strut('frame', [-w / 2, y, z1], [w / 2, y, z1], 0.025 * S);
+        for (let i = 1; i < 6; i++) C.bar('frame', [-w / 2, y, z0 + (L * i) / 6], [w / 2, y, z0 + (L * i) / 6], 0.05 * S, 0.012);
+        for (const zz of [z0 + 0.06, z1 - 0.06]) C.sym((sd) => C.box('frame', 0.05, 0.12 * S, 0.06, sd * (w / 2 - 0.02), y - 0.06 * S, zz));
+        // low side rails
+        C.sym((sd) => C.strut('frame', [sd * w / 2, y + 0.1 * S, z0 + 0.1], [sd * w / 2, y + 0.1 * S, z1 - 0.1], 0.018 * S));
+        C.sym((sd) => {
+          for (const zz of [z0 + 0.1, zm, z1 - 0.1]) C.strut('frame', [sd * w / 2, y, zz], [sd * w / 2, y + 0.1 * S, zz], 0.014 * S);
+        });
+      }
+      if (exp) {
+        // a taller cage: corner posts and high rails, a wind deflector and two lamps at the front
+        const hy = y + 0.3 * S;
+        C.sym((sd) => {
+          C.strut('frame', [sd * w / 2, hy, z0], [sd * w / 2, hy, z1], 0.022 * S);
+          for (const zz of [z0, z0 + L / 3, z0 + (2 * L) / 3, z1]) C.strut('frame', [sd * w / 2, y, zz], [sd * w / 2, hy, zz], 0.018 * S);
+          C.cyl('chrome', 0.07 * S, 0.09 * S, sd * w * 0.3, hy + 0.05 * S, z1 + 0.02, 'z', 12);
+          C.cyl('lens', 0.06 * S, 0.02 * S, sd * w * 0.3, hy + 0.05 * S, z1 + 0.07, 'z', 12);
+        });
+        C.strut('frame', [-w / 2, hy, z1], [w / 2, hy, z1], 0.022 * S);
+        C.bar('trim', [-w * 0.45, y + 0.02, z1 + 0.05], [-w * 0.45, y + 0.16 * S, z1 + 0.1], 0.02, 0.012);
+        C.rbox('trim', w * 0.9, 0.14 * S, 0.015, 0, y + 0.08 * S, z1 + 0.08, 0.01, -0.5);
+      }
+      const n = exp ? 6 : 4;
+      if (r.stock) {
+        // the Hare's own rack carries crates across its rear left: supplies go in front and beside
+        const spots = [[0.4, 0.05], [-0.4, 0.05], [0.4, -0.5], [-0.4, -0.5], [-0.55, -1.1], [-0.55, -1.55]];
+        for (let i = 0; i < n; i++) mounts.push({ x: spots[i][0], y: r.y + 0.02, z: spots[i][1], ry: 0, cab: true });
+      } else {
+        const cols = 2,
+          rows = n / cols;
+        for (let i = 0; i < n; i++) mounts.push({ x: ((i % cols) - 0.5) * w * 0.5, y: y + 0.02, z: z0 + L * ((Math.floor(i / cols) + 0.5) / rows), ry: 0, cab: true });
+      }
+    }
+    // ---- rear
+    const b = fit.rear;
+    if (b && P.rear === 'cans') {
+      B.sym((sd) => {
+        const x = sd * (b.w / 2 - 0.12 * S);
+        B.rbox('frame', 0.24 * S, 0.04 * S, 0.3 * S, x, b.y - 0.02, b.z - 0.16 * S, 0.01);
+        B.rbox('frame', 0.22 * S, 0.38 * S, 0.03 * S, x, b.y + 0.17 * S, b.z - 0.02 * S, 0.01);
+        B.box('frame', 0.2 * S, 0.025 * S, 0.29 * S, x, b.y + 0.3 * S, b.z - 0.16 * S);
+        mounts.push({ x, y: b.y, z: b.z - 0.16 * S, ry: 0, cab: false });
+      });
+    }
+    if (b && P.rear === 'ladder') {
+      const y0 = b.y - 0.28 * S;
+      B.tube('frame', [[-b.w / 2, y0, b.z + 0.1], [-b.w * 0.48, y0, b.z - 0.08 * S], [b.w * 0.48, y0, b.z - 0.08 * S], [b.w / 2, y0, b.z + 0.1]], 0.04 * S, 16);
+      // roof ladder on the left, from the bar up to the roof line
+      const lx = -b.w / 2 + 0.2 * S,
+        top = (fit.roof ? fit.roof.y : b.y + 1) + 0.05;
+      for (const ox of [-0.16, 0.16]) B.strut('frame', [lx + ox * S, y0, b.z - 0.06 * S], [lx + ox * S, top, b.z - 0.03 * S], 0.018 * S);
+      for (let yy = y0 + 0.25 * S; yy < top - 0.1; yy += 0.28 * S) B.strut('frame', [lx - 0.16 * S, yy, b.z - 0.05 * S], [lx + 0.16 * S, yy, b.z - 0.05 * S], 0.014 * S);
+      const mx = b.w / 2 - 0.22 * S;
+      B.rbox('frame', 0.3 * S, 0.03 * S, 0.3 * S, mx, y0 + 0.06 * S, b.z - 0.2 * S, 0.01);
+      mounts.push({ x: mx, y: y0 + 0.08 * S, z: b.z - 0.2 * S, ry: 0, cab: false });
+    }
+    // ---- sides
+    const sl = fit.sill;
+    if (sl && P.sides === 'steps')
+      B.sym((sd) => {
+        B.rbox('frame', 0.22 * S, 0.035 * S, sl.z1 - sl.z0, sd * (sl.x + 0.1 * S), sl.y, (sl.z0 + sl.z1) / 2, 0.01);
+        for (const zz of [sl.z0 + 0.15, sl.z1 - 0.15]) B.strut('frame', [sd * sl.x, sl.y + 0.06 * S, zz], [sd * (sl.x + 0.12 * S), sl.y, zz], 0.02 * S);
+      });
+    if (sl && P.sides === 'sliders')
+      B.sym((sd) => {
+        const x = sd * (sl.x + 0.08 * S),
+          y = sl.y;
+        B.tube('frame', [[sd * (sl.x - 0.1 * S), y + 0.04, sl.z0 - 0.12], [x, y, sl.z0 + 0.08], [x, y, sl.z1 - 0.08], [sd * (sl.x - 0.1 * S), y + 0.04, sl.z1 + 0.12]], 0.045 * S, 16);
+        for (const t of [0.15, 0.5, 0.85]) B.strut('frame', [x, y, sl.z0 + (sl.z1 - sl.z0) * t], [sd * (sl.x - 0.2 * S), y + 0.08 * S, sl.z0 + (sl.z1 - sl.z0) * t], 0.03 * S);
+      });
+    // ---- mud flaps behind every wheel
+    if (P.flaps === 'flaps')
+      for (const a of spec.axles) {
+        const rr = a.r || spec.wheelR,
+          tw = (a.track || spec.track) / 2,
+          ay = (a.y !== undefined ? a.y : spec.mountY || 0) - spec.restLen * 0.55;
+        B.sym((sd) => B.rbox('rubber', (a.w || spec.wheelW) * 1.05, rr * 0.75, 0.016, sd * tw, ay - rr * 0.1, a.z - rr - 0.08, 0.01));
+      }
+    return mounts;
+  }
+
+  // supply meshes at each mount: hidden until a slot holds that kind
+  function addSupplyMounts(model, spec, mounts, mats, body, cab) {
+    const S = spec.id === 'hare' && DR.HareAsset && DR.HareAsset.ready ? FITS.hareI.s : DR.partFits(spec.id).s;
+    const geos = supplyGeos(S);
+    model.supplyMounts = mounts.map((mt) => {
+      const g = new THREE.Group();
+      g.position.set(mt.x, mt.y, mt.z);
+      g.rotation.y = mt.ry || 0;
+      const kinds = {};
+      for (const k in geos) {
+        const kg = new THREE.Group();
+        geos[k].build(kg, mats);
+        kg.visible = false;
+        g.add(kg);
+        kinds[k] = kg;
+      }
+      (mt.cab ? cab : body).add(g);
+      return kinds;
+    });
+  }
+  // show the supplies a truck carries: the visible mounts fill first, the rest ride inside
+  DR.setSupplies = function (model, list) {
+    const M = model.supplyMounts || [];
+    for (let i = 0; i < M.length; i++) for (const k in M[i]) M[i][k].visible = list[i] === k;
+  };
+
   // ---------------------------------------------------------------- the Hare's detailed model
   // Built from assets/hare (see js/hare.js): a body shell with its own artwork, one wheel used
   // four times, live axles that ride on the wheels, and springs, dampers, links and propshafts
@@ -1510,6 +1749,9 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     }
     B.build(body, bm);
     addEquipment(spec, body, Object.assign({}, bm, { lens: hm.lens }), U);
+    const HB = new Builder();
+    const hMounts = buildParts(spec, FITS.hareI, HB, HB);
+    HB.build(body, Object.assign({}, bm, { lens: hm.lens }));
     // live axles, hubs and the links between chassis and axles
     const axleG = [0, 1].map((a) => {
       const g = new THREE.Group();
@@ -1545,16 +1787,24 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       const side = new THREE.Group();
       if (i % 2) side.rotation.y = Math.PI;
       side.scale.set(wscale * (spec.wheelW / J.wheels[0].w), wscale, wscale);
-      // a different tyre type from the workshop replaces the model's own tyre on its rim
-      const swap = spec.tyreStyle !== undefined;
+      // a different tyre type from the workshop replaces the model's own tyre on its rim; a
+      // different rim style replaces the rim (and fits a matching tyre on it)
+      const rimSwap = !!spec.rimStyle;
+      const swap = spec.tyreStyle !== undefined || rimSwap;
       for (const m of mk('wheel')) {
         if (swap && (m.material === hm.byName.Tire || m.material === hm.byName.Tire_flat)) continue;
+        if (rimSwap && m.material === hm.byName.material) continue;
         side.add(m);
       }
       if (swap) {
-        const tm = new THREE.Mesh(tireGeo(J.wheels[0].r, J.wheels[0].w, spec.tyreStyle, 0.53), hm.byName.Tire_flat);
+        const tm = new THREE.Mesh(tireGeo(J.wheels[0].r, J.wheels[0].w, spec.tyreStyle !== undefined ? spec.tyreStyle : 1, 0.53), hm.byName.Tire_flat);
         tm.castShadow = true;
         side.add(tm);
+      }
+      if (rimSwap) {
+        const rm = new THREE.Mesh(rimGeo(J.wheels[0].r * 0.92, J.wheels[0].w, spec.rimStyle), hm.byName.material);
+        rm.castShadow = true;
+        side.add(rm);
       }
       pivot.add(side);
       const hub = new THREE.Group();
@@ -1606,6 +1856,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       },
     };
     setHarePaint(model, look);
+    addSupplyMounts(model, spec, hMounts, bm, body, body);
     model.setPaint = (lk) => setHarePaint(model, lk);
     model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
     model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
@@ -1713,6 +1964,12 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
     DB.build(driverG, mats);
     cabRoot.add(driverG);
     addEquipment(spec, cabRoot, mats, U);
+    // bolt-on parts from Khan Bahadar Autos, and mounts for the supplies they carry
+    const PB = new Builder(),
+      PC = new Builder();
+    const mounts = buildParts(spec, DR.partFits(spec.id), PB, PC);
+    PB.build(body, mats);
+    PC.build(cabRoot, mats);
     // door decals
     if (ctx.decal) {
       const d = ctx.decal;
@@ -1754,7 +2011,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       pivot.rotation.order = 'YXZ';
       const inner = new THREE.Group();
       const t = new THREE.Mesh(tireGeo(r, w, tireStyle), tireMat);
-      const rm = new THREE.Mesh(rimGeo(r, w, look.tire), rimMat);
+      const rm = new THREE.Mesh(rimGeo(r, w, spec.rimStyle || look.tire), rimMat);
       t.castShadow = rm.castShadow = true;
       inner.add(t, rm);
       // sidewall lettering on both faces, and a vented brake disc inside the rim
@@ -1981,6 +2238,7 @@ roughnessFactor = mix(roughnessFactor, mix(0.92 - 0.3*mN*mN, 0.3 + 0.25*mN, mudW
       sway: { r: 0, vr: 0, p: 0, vp: 0, h: 0, vh: 0, k: ctx.cab ? 1 : 0.45, f: ctx.cab ? 2.1 : 3.2 },
       wet: 0,
     };
+    addSupplyMounts(model, spec, mounts, mats, body, cabRoot);
     model.setCargo = (kind, n, animate) => setCargo(model, spec, kind, n, animate);
     model.update = (v, dt, t, o) => updateModel(model, v, dt, t, o);
     return model;

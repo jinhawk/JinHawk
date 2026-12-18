@@ -294,131 +294,49 @@
       const t = h('h4', '', 'Khan Bahadar Autos');
       t.appendChild(h('small', '', money(P.s.money)));
       head.appendChild(t);
-      head.appendChild(h('p', '', 'Custom 4x4 workshop next to Pine Creek depot. Lift kits, big tyres, lockers, snorkels and paint, fitted while you wait.'));
+      head.appendChild(h('p', '', 'Custom 4x4 workshop next to Pine Creek depot: bumpers and bullbars, roof racks, sliders, suspension kits, tyres and rims, engines, paint, and supplies for the trail.'));
+      if (!v.owned) head.appendChild(h('p', 'note', `The ${v.base.name} is not yours yet. Recover it to the depot first.`));
+      else if (g.inShop(v))
+        head.appendChild(
+          btn(
+            'Open Customize',
+            () => {
+              g.closeMenu();
+              g.openCustomize();
+            },
+            { primary: true }
+          )
+        );
+      else {
+        head.appendChild(h('p', 'note', `Drive the ${v.base.name} into the yard, just east of the depot, to customize it.`));
+        head.appendChild(
+          btn('Show the way', () => {
+            g.setTarget && g.setTarget('kba');
+            g.closeMenu();
+          })
+        );
+      }
       el.appendChild(head);
-      const here = v.owned && g.inShop(v);
-      if (!v.owned) {
-        el.appendChild(h('p', 'note', `The ${v.base.name} is not yours yet. Recover it to the depot first.`));
-        return;
-      }
-      if (!here) {
-        el.appendChild(h('p', 'note', `Drive the ${v.base.name} into the Khan Bahadar Autos yard, just east of the depot, to have work done.`));
-        el.appendChild(btn('Show the way', () => {
-          g.setTarget && g.setTarget('kba');
-          g.closeMenu();
-        }));
-      }
-      const name = h('div', 'sub', `On the ramp: ${v.base.name}`);
-      el.appendChild(name);
-      // suspension and tyres
+      // what this truck has fitted now, and what it carries
       const box = h('div', 'gcard');
-      box.appendChild(h('h4', '', 'Suspension and tyres'));
-      for (const key of ['lift', 'size']) {
-        const M = DR.MODS[key],
-          cur = v.up[key] || 0;
-        box.appendChild(h('p', '', `${M.name}: ${M.levels[cur]}`));
-        const lv = h('div', 'lvls');
-        M.levels.forEach((nm, i) => {
-          const cost = i > cur ? M.price[i] : 150;
-          const locked = P.rank < M.rank[i];
-          const b = btn(i === cur ? nm : `${nm} · ${locked ? 'rank ' + M.rank[i] : money(cost)}`, () => g.fitMod(v, key, i), { disabled: i === cur || !here || locked || P.s.money < cost });
-          if (i === cur) b.classList.add('cur');
-          lv.appendChild(b);
-        });
-        box.appendChild(lv);
+      box.appendChild(h('h4', '', `Fitted on the ${v.base.name}`));
+      const chips = h('div', 'chips');
+      for (const cat in DR.PARTS) {
+        const it = DR.partOf(v.base, v.up, cat);
+        if (it.price) chips.appendChild(h('span', '', it.name));
       }
-      box.appendChild(h('p', 'note', 'A lift buys ground clearance and articulation but rolls more. Bigger tyres float in mud and climb rock; pair them with a lift.'));
+      for (const key in DR.EQUIP) if (v.up[key]) chips.appendChild(h('span', '', DR.EQUIP[key].name));
+      for (const key of ['engine', 'tires', 'winch', 'tank', 'snorkel', 'diff']) if (v.up[key]) chips.appendChild(h('span', '', DR.UPGRADES[key].levels[v.up[key]]));
+      for (const key of ['lift', 'size']) if (v.up[key]) chips.appendChild(h('span', '', DR.MODS[key].levels[v.up[key]]));
+      if (!chips.children.length) chips.appendChild(h('span', '', 'All stock'));
+      box.appendChild(chips);
+      box.appendChild(rates(v.spec));
+      const sup = v.up.sup || [];
+      const cnt = { fuel: 0, repair: 0, boards: 0 };
+      for (const k of sup) cnt[k]++;
+      box.appendChild(h('p', '', `Supplies ${sup.length} of ${v.spec.slots}: ${cnt.fuel} fuel, ${cnt.repair} repair, ${cnt.boards} boards. Use them on the trail with the Supplies button (keys 1, 2, 3).`));
       el.appendChild(box);
-      // tyre types
-      const tb = h('div', 'gcard');
-      tb.appendChild(h('h4', '', 'Tyres'));
-      const TU = DR.UPGRADES.tires,
-        curT = v.up.tires || 0;
-      TU.levels.forEach((nm, i) => {
-        const row = h('div', 'uprow');
-        const left = h('div', '', nm + (i === curT ? ' (fitted)' : ''));
-        left.appendChild(h('em', '', DR.TYRE_INFO[i]));
-        const locked = P.rank < TU.rank[i];
-        const cost = i ? TU.price[i] : 150;
-        const b = btn(i === curT ? 'Fitted' : locked ? 'Rank ' + TU.rank[i] : 'Fit ' + money(cost), () => g.fitTyres(v, i), { disabled: i === curT || !here || locked || P.s.money < cost, primary: !locked && here && i !== curT && P.s.money >= cost });
-        row.append(left, b);
-        tb.appendChild(row);
-      });
-      el.appendChild(tb);
-      // equipment
-      const eb = h('div', 'gcard');
-      eb.appendChild(h('h4', '', 'Equipment'));
-      for (const key in DR.EQUIP) {
-        const E = DR.EQUIP[key];
-        const on = !!v.up[key];
-        const row = h('div', 'uprow');
-        const left = h('div', '', E.name + (on ? ' (fitted)' : ''));
-        left.appendChild(h('em', '', E.info));
-        const locked = P.rank < E.rank;
-        row.append(left, btn(on ? 'Remove' : locked ? 'Rank ' + E.rank : 'Fit ' + money(E.price), () => g.fitEquip(v, key), { disabled: !here || (!on && (locked || P.s.money < E.price)), primary: !on && !locked && here && P.s.money >= E.price }));
-        eb.appendChild(row);
-      }
-      el.appendChild(eb);
-      // the old performance upgrades
-      const perf = h('div', 'gcard');
-      perf.appendChild(h('h4', '', 'Performance'));
-      perf.appendChild(this.upgrades(v, { noLivery: true }));
-      el.appendChild(perf);
-      // paint
-      const pb = h('div', 'gcard');
-      const pt = h('h4', '', 'Paint');
-      pt.appendChild(h('small', '', money(DR.MOD_PRICE.paint)));
-      pb.appendChild(pt);
-      const curPaint = v.up.paint || 0;
-      pb.appendChild(h('p', '', `Colour: ${DR.PAINTS[curPaint].name}`));
-      const sws = h('div', 'swatches');
-      DR.PAINTS.forEach((pn, i) => {
-        const b = h('button', 'sw' + (i === curPaint ? ' on' : ''));
-        b.style.background = pn.hex === null ? 'linear-gradient(135deg, #1d4b5c 50%, #e8e6df 50%)' : '#' + pn.hex.toString(16).padStart(6, '0');
-        b.title = b.ariaLabel = pn.name;
-        b.disabled = i === curPaint || !here || P.s.money < DR.MOD_PRICE.paint;
-        b.addEventListener('click', (e) => {
-          e.preventDefault();
-          g.restyle(v, 'paint', i);
-        });
-        sws.appendChild(b);
-      });
-      pb.appendChild(sws);
-      const curRim = v.up.rims || 0;
-      pb.appendChild(h('p', '', `Rims: ${DR.RIMS[curRim].name} · ${money(DR.MOD_PRICE.rims)}`));
-      const rs = h('div', 'swatches');
-      DR.RIMS.forEach((rm, i) => {
-        const b = h('button', 'sw' + (i === curRim ? ' on' : ''));
-        b.style.background = rm.hex === null ? 'linear-gradient(135deg, #2b2d2a 50%, #6d706a 50%)' : '#' + rm.hex.toString(16).padStart(6, '0');
-        b.title = b.ariaLabel = rm.name + ' rims';
-        b.disabled = i === curRim || !here || P.s.money < DR.MOD_PRICE.rims;
-        b.addEventListener('click', (e) => {
-          e.preventDefault();
-          g.restyle(v, 'rims', i);
-        });
-        rs.appendChild(b);
-      });
-      pb.appendChild(rs);
-      if (v.base.id === 'hare') {
-        const curRoof = v.up.roof || 0;
-        pb.appendChild(h('p', '', `Roof: ${DR.ROOFS[curRoof].name} · ${money(DR.MOD_PRICE.roof)}`));
-        const rr = h('div', 'lvls');
-        DR.ROOFS.forEach((r, i) => {
-          const b = btn(r.name, () => g.restyle(v, 'roof', i), { disabled: i === curRoof || !here || P.s.money < DR.MOD_PRICE.roof });
-          if (i === curRoof) b.classList.add('cur');
-          rr.appendChild(b);
-        });
-        pb.appendChild(rr);
-        const on = v.up.stripes !== 0;
-        const sr = h('div', 'uprow');
-        sr.appendChild(h('div', '', `Retro side stripes: ${on ? 'on' : 'off'}`));
-        sr.appendChild(btn(`${on ? 'Remove' : 'Add'} · ${money(DR.MOD_PRICE.stripes)}`, () => g.restyle(v, 'stripes', on ? 0 : 1), { disabled: !here || P.s.money < DR.MOD_PRICE.stripes }));
-        pb.appendChild(sr);
-      }
-      el.appendChild(pb);
     }
-
-    // ---------------- records ----------------
     records() {
       const g = this.g,
         P = g.P,

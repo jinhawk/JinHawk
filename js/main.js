@@ -50,6 +50,17 @@
   const kindName = (k) => DR.CARGO[k].name.toLowerCase();
 
   // Camera views, cycled by the View button: three chase distances and the driver's seat
+  // showroom framings for the Customize screen: yaw from straight ahead of the truck, pitch, distance
+  // (x the truck's camera distance), target height (x truck height) and along the truck (x half length)
+  const SHOWROOM = {
+    all: { yaw: 0.75, pitch: 0.2, dist: 1.0, h: 0.42, dz: 0 },
+    front: { yaw: 0.5, pitch: 0.16, dist: 0.8, h: 0.32, dz: 0.45 },
+    roof: { yaw: 0.85, pitch: 0.55, dist: 0.92, h: 0.75, dz: 0 },
+    rear: { yaw: 2.55, pitch: 0.3, dist: 0.9, h: 0.38, dz: -0.45 },
+    side: { yaw: 1.45, pitch: 0.12, dist: 0.88, h: 0.38, dz: 0 },
+    wheel: { yaw: 1.15, pitch: 0.06, dist: 0.62, h: 0.2, dz: 0.35 },
+    low: { yaw: 1.0, pitch: 0.02, dist: 0.72, h: 0.1, dz: 0.2 },
+  };
   const CAM_VIEWS = [
     { id: 'normal', name: 'Chase view', dist: 1, h: 1, pitch: 0.3 },
     { id: 'close', name: 'Close chase', dist: 0.6, h: 0.82, pitch: 0.17 },
@@ -93,6 +104,12 @@
       return V;
     }
     drag(dx, dy) {
+      if (this.show) {
+        // showroom: drag to walk round the truck, up and down a little
+        this.show.dyaw -= dx * 0.006;
+        this.show.dpitch = DR.clamp(this.show.dpitch + dy * 0.004, -0.15, 0.6);
+        return;
+      }
       if (this.mode === 1) {
         this.lookYaw = DR.clamp(this.lookYaw - dx * 0.005, -1.9, 1.9);
         this.lookPitch = DR.clamp(this.lookPitch - dy * 0.004, -0.6, 0.5);
@@ -112,6 +129,7 @@
         sp = v.spec,
         m = v.model,
         g = m.group;
+      if (this.show) return this.showroom(dt, v);
       const V = CAM_VIEWS[this.view];
       const near = V.fp && !orbit ? 0.06 : 0.2;
       if (cam.near !== near) {
@@ -210,6 +228,46 @@
         else this.tgt.y -= d * 0.22;
       }
       cam.lookAt(this.tgt);
+    }
+    // Customize screen: the camera frames the part being worked on; it stays inside the garage
+    // (box) or out in the yard in front of its open side, never behind a wall
+    showroom(dt, v) {
+      const S = this.show,
+        cam = this.cam,
+        sp = v.spec,
+        g = v.model.group;
+      if (v.model.driverG) v.model.driverG.visible = true;
+      if (cam.near !== 0.1) {
+        cam.near = 0.1;
+        cam.updateProjectionMatrix();
+      }
+      const P = SHOWROOM[S.focus] || SHOWROOM.all;
+      const k = 1 - Math.exp(-dt * 3.5);
+      S.yaw += wrapA(P.yaw + S.dyaw - S.yaw) * k;
+      S.pitch += (DR.clamp(P.pitch + S.dpitch, -0.1, 1.1) - S.pitch) * k;
+      S.dist += (P.dist * sp.cam.dist * 0.72 * this.zoom - S.dist) * k;
+      const fy = v.yaw();
+      const tx = g.position.x + Math.sin(fy) * P.dz * sp.size[2] * 0.5,
+        tz = g.position.z + Math.cos(fy) * P.dz * sp.size[2] * 0.5,
+        ty = g.position.y + P.h * sp.size[1];
+      S.tgt.x += (tx - S.tgt.x) * k;
+      S.tgt.y += (ty - S.tgt.y) * k;
+      S.tgt.z += (tz - S.tgt.z) * k;
+      const yw = fy + S.yaw,
+        cp = Math.cos(S.pitch);
+      const pos = this.tmp.set(Math.sin(yw) * cp, Math.sin(S.pitch), Math.cos(yw) * cp).multiplyScalar(S.dist).add(S.tgt);
+      const box = S.box;
+      if (box) {
+        // stay between the side walls (in the building or out in front of its open side), off the
+        // back wall, and under the roof when inside
+        pos.x = Math.min(pos.x, box.x1);
+        pos.z = DR.clamp(pos.z, box.z0, box.z1);
+        if (pos.x > box.x0) pos.y = Math.min(pos.y, box.y1);
+      }
+      pos.y = Math.max(pos.y, this.T.height(pos.x, pos.z) + 0.35);
+      cam.up.set(0, 1, 0);
+      cam.position.copy(pos);
+      cam.lookAt(S.tgt);
     }
     // which side of the truck gives a clear view (no building or trunk between camera and truck)
     clearSide(v, d) {
@@ -481,6 +539,7 @@
       this.resize();
       this.T.update(this.v.pos.x, this.v.pos.z, this.q.nearR, this.q.midR, 999, true);
       this.menu = new DR.Menu(this);
+      this.customUI = new DR.Customize(this);
       this.progress(1, 'Ready');
       this.bindUI();
       this.hud.career(this.P);
@@ -538,6 +597,7 @@
       const v = new DR.Vehicle(DR.SPECS[id], this.W, up);
       v.id = id;
       v.model = DR.buildVehicleModel(v.spec);
+      DR.setSupplies(v.model, (v.up && v.up.sup) || []);
       v.blob = this.makeBlob(v);
       v.events = this.events;
       v.awake = 1;
@@ -548,6 +608,7 @@
     rebuildModel(v) {
       const old = v.model;
       v.model = DR.buildVehicleModel(v.spec);
+      DR.setSupplies(v.model, v.up.sup || []);
       this.scene.remove(old.group);
       this.scene.add(v.model.group);
       if (v === this.v) this.attachSpot();
@@ -761,8 +822,166 @@
       this.routeT = 0;
     }
     openShop() {
+      if (this.v.owned && this.inShop(this.v)) return this.openCustomize();
       this.menu.tab = 'shop';
       this.openMenu();
+    }
+
+    // ---------------- Khan Bahadar Autos: the Customize screen ----------------
+    // The truck rolls into the clear bay of the workshop, nose to the open front, and the camera
+    // frames whatever part is being worked on. Physics waits until the truck drives out again.
+    openCustomize() {
+      const v = this.v,
+        k = this.W.loc.kba;
+      if (!this.playing || this.custom || !v.owned || !this.inShop(v)) return;
+      this.cancelTrial && this.cancelTrial('Trial cancelled: at the workshop');
+      this.input.clear();
+      const L = v.spec.size[2];
+      const cx = k.x + Math.min(7.4 + L / 2, 15.6 - L / 2);
+      this.custom = { v, ret: { x: v.pos.x, z: v.pos.z, yaw: v.yaw() } };
+      v.winch = null;
+      if (v.tow) v.dropTow();
+      v.place(cx, k.z + 3.1, -Math.PI / 2);
+      this.settle(1.2);
+      this.paused = true;
+      this.cam.show = { focus: 'all', yaw: 0.75, pitch: 0.2, dist: v.spec.cam.dist * 0.72, dyaw: 0, dpitch: 0, tgt: v.pos.clone(), box: { x0: k.x + 7.4, x1: k.x + 15.4, z0: k.z - 5.6, z1: k.z + 5.6, y1: k.y + 4.3 } };
+      this.cam.zoom = 1;
+      this.scenery.garageLights && this.scenery.garageLights(true);
+      this.customUI.show(v);
+    }
+    closeCustomize() {
+      const c = this.custom;
+      if (!c) return;
+      this.customUI.hide();
+      this.cam.show = null;
+      this.cam.init = false;
+      this.scenery.garageLights && this.scenery.garageLights(false);
+      // back out into the yard where the truck came in
+      const k = this.W.loc.kba;
+      const r = c.ret;
+      const inBay = r.x > k.x + 6.5 && Math.abs(r.z - k.z) < 6.5;
+      c.v.place(inBay ? k.x + 2 : r.x, inBay ? k.z : r.z, inBay ? -Math.PI / 2 : r.yaw);
+      this.custom = null;
+      this.settle(0.6);
+      this.paused = false;
+      this.last = performance.now();
+      this.save();
+    }
+    // let a placed truck settle on its springs before anyone sees it
+    settle(secs) {
+      const ctl = { gas: 0, brake: 0, steer: 0, reel: false, handbrake: true };
+      for (let i = 0; i < secs / DT; i++) this.physics(DT, ctl, false);
+    }
+    customFocus(name) {
+      if (this.cam.show && this.cam.show.focus !== name) {
+        this.cam.show.focus = name;
+        this.cam.show.dyaw = 0;
+        this.cam.show.dpitch = 0;
+      }
+    }
+    // buy (or swap to an owned) item from one customize category
+    fitItem(v, c, it, cost) {
+      const P = this.P;
+      if (!this.custom || this.custom.v !== v || (it.rank && P.rank < it.rank) || P.s.money < cost) return false;
+      if (cost) P.spend(cost);
+      const up = v.up,
+        ch = {};
+      if (c.parts) ch.parts = Object.assign({}, up.parts || {}, { [c.key]: it.id });
+      else if (c.key === 'stripes') ch.stripes = it.id;
+      else if (c.key === 'roofcol') ch.roof = it.id;
+      else ch[c.up] = it.id;
+      if (c.key === 'paint') ch.livery = 0;
+      if (!c.per) ch.own = Object.assign({}, up.own || {}, { [c.key + ':' + it.id]: 1 });
+      if (c.key === 'air' && !it.id) v.airDown = false;
+      this.applyUp(v, ch);
+      // supplies that no longer fit come back off the truck, refunded
+      const sup = v.up.sup || [];
+      while (sup.length > v.spec.slots) P.earn ? P.earn(DR.SUPPLY[sup.pop()].price) : (P.s.money += DR.SUPPLY[sup.pop()].price);
+      DR.setSupplies(v.model, sup);
+      this.audio.chime();
+      this.hud.toast(`${v.base.name}: ${it.name.toLowerCase()} ${c.per ? 'done' : 'fitted'}`, 'good');
+      return true;
+    }
+    addSupply(v, kind) {
+      const S = DR.SUPPLY[kind],
+        P = this.P;
+      const sup = (v.up.sup || []).slice();
+      if (!S || sup.length >= v.spec.slots || P.s.money < S.price) return false;
+      P.spend(S.price);
+      sup.push(kind);
+      this.setSup(v, sup);
+      return true;
+    }
+    removeSupply(v, i) {
+      const sup = (v.up.sup || []).slice();
+      const k = sup.splice(i, 1)[0];
+      if (!k) return;
+      this.P.s.money += DR.SUPPLY[k].price;
+      this.setSup(v, sup);
+    }
+    // fill the empty slots: fuel first, then repair kits and recovery boards in turn
+    fillSupplies(v) {
+      const order = ['fuel', 'repair', 'boards'];
+      let i = (v.up.sup || []).length;
+      while (this.addSupply(v, order[i % 3])) i++;
+      this.audio.chime();
+    }
+    setSup(v, sup) {
+      v.up = Object.assign({}, v.up, { sup });
+      this.P.fleetEntry(v.id).up = v.up;
+      DR.setSupplies(v.model, sup);
+      this.save();
+    }
+    // out on the trail: use one of the supplies the truck carries
+    useSupply(kind) {
+      const v = this.v,
+        sp = v.spec;
+      if (!this.playing || this.paused || !v.owned) return;
+      const sup = (v.up.sup || []).slice();
+      const i = sup.lastIndexOf(kind);
+      const S = DR.SUPPLY[kind];
+      if (i < 0) return this.hud.toast(`No ${S.name.toLowerCase()}s on board. Khan Bahadar Autos sells them.`, 'warn');
+      if (kind === 'fuel') {
+        if (v.fuel > sp.fuelCap - 1) return this.hud.toast('The tank is full', 'warn');
+        v.fuel = Math.min(sp.fuelCap, v.fuel + Math.max(20, sp.fuelCap * 0.12));
+        this.hud.toast(`Fuel can emptied into the tank: ${Math.round(v.fuel)} L`, 'good');
+      } else if (kind === 'repair') {
+        if (v.damage < 1) return this.hud.toast('Nothing to repair', 'warn');
+        v.damage = Math.max(0, v.damage - sp.dmgMax * 0.25);
+        if (v.model.undent) v.model.undent(0.35);
+        this.hud.toast('Patched up with the repair kit', 'good');
+      } else if (kind === 'boards') {
+        if (Math.abs(v.speedF) > 3) return this.hud.toast('Stop first, then lay the boards', 'warn');
+        v.boardT = 8;
+        v.boardD = 0;
+        this.layBoards(v);
+        this.hud.toast('Boards under the tyres: ease on the gas', 'good');
+      }
+      sup.splice(i, 1);
+      this.setSup(v, sup);
+      this.audio.thud && this.audio.thud(1);
+    }
+    // recovery boards on the ground under the driven wheels, nose of each board ahead of the tyre
+    layBoards(v) {
+      if (!this.boardGeo) {
+        const b = new THREE.BoxGeometry(0.32, 0.05, 1.05);
+        this.boardGeo = b;
+        this.boardMat = new THREE.MeshStandardMaterial({ color: 0xe0a81a, roughness: 0.6 });
+      }
+      this.boards = this.boards || [];
+      const fy = v.yaw();
+      for (const w of v.wheels) {
+        if (!w.driven) continue;
+        const p = w.contact || v.toWorld([w.x, 0, w.z], new V3());
+        const m = new THREE.Mesh(this.boardGeo, this.boardMat);
+        const x = p.x + Math.sin(fy) * 0.45,
+          z = p.z + Math.cos(fy) * 0.45;
+        m.position.set(x, this.T.height(x, z) + 0.03, z);
+        m.rotation.y = fy;
+        m.castShadow = m.receiveShadow = true;
+        this.scene.add(m);
+        this.boards.push({ m, t: 40 });
+      }
     }
 
     // ---------------- save ----------------
@@ -810,6 +1029,10 @@
       tap('tLight', () => this.toggle('lights'));
       tap('tCam', () => this.toggle('cam'));
       tap('tSwitch', () => this.switchVehicle());
+      tap('tSup', () => $('supPop').classList.toggle('hidden'));
+      tap('uFuel', () => this.useSupply('fuel'));
+      tap('uRepair', () => this.useSupply('repair'));
+      tap('uBoards', () => this.useSupply('boards'));
       const horn = $('tHorn');
       const hornOn = (on) => (e) => {
         e.preventDefault();
@@ -985,6 +1208,10 @@
 
     key(code) {
       if (!this.playing) return;
+      if (this.custom) {
+        if (code === 'KeyM' || code === 'Escape') this.closeCustomize();
+        return;
+      }
       if (code === 'KeyM' || code === 'Escape') return this.paused ? this.closeMenu() : this.openMenu();
       if (this.paused) return;
       const map = { KeyF: 'awd', KeyX: 'diff', KeyG: 'gear', KeyQ: 'winch', KeyL: 'lights', KeyC: 'cam', KeyP: 'air' };
@@ -996,6 +1223,9 @@
         this.hud.toast('Recovered', 'good');
       } else if (code === 'Enter') this.doAction(0);
       else if (code === 'Backslash') this.doAction(1);
+      else if (code === 'Digit1') this.useSupply('fuel');
+      else if (code === 'Digit2') this.useSupply('repair');
+      else if (code === 'Digit3') this.useSupply('boards');
     }
     toggle(what) {
       if (!this.playing || this.paused) return;
@@ -1105,7 +1335,8 @@
     // pause menu. On the title screen it returns false and the app closes.
     onBack() {
       if (!this.playing) return false;
-      if (!$('done').classList.contains('hidden')) $('bDone').click();
+      if (this.custom) this.closeCustomize();
+      else if (!$('done').classList.contains('hidden')) $('bDone').click();
       else if (!$('menu').classList.contains('hidden')) this.closeMenu();
       else this.openMenu();
       return true;
@@ -1205,7 +1436,7 @@
         if (zone.service === 'full' && (v.damage > 0.5 || v.fuel < sp.fuelCap - 0.5 || v.mud > 0.25)) out.push({ id: 'service', text: `Repair & refuel ${DR.fmtMoney(this.serviceCost(v, true))}`, time: 1.6 });
         else if (zone.service && v.fuel < sp.fuelCap - 0.5) out.push({ id: 'refuel', text: `Refuel ${DR.fmtMoney(this.serviceCost(v, false))}`, time: 1.4 });
         if (c.n && c.kind === k) out.push({ id: 'unload', text: 'Unload', time: 0.9, unit: true, alt: true });
-        if (zone.shop && v.owned) out.push({ id: 'shop', text: 'Enter Khan Bahadar Autos', time: 0.2 });
+        if (zone.shop && v.owned) out.push({ id: 'shop', text: 'Customize at Khan Bahadar Autos', time: 0.2 });
         // one trial button at a time: the first without gold yet (the menu lists them all)
         const t = v.owned && P.trialsAt(zone.id).find((x) => P.s.medals[x.id] !== 0);
         if (t) out.push({ id: 'trial', t, text: `Trial: ${t.title}`, time: 0.3, alt: true });
@@ -1278,7 +1509,7 @@
       } else if (a.id === 'trial') {
         this.startTrial(a.t);
       } else if (a.id === 'shop') {
-        this.openShop();
+        this.openCustomize();
         return false;
       } else if (a.id === 'tow') {
         const o = v.attachTow([a.veh]);
@@ -1752,6 +1983,16 @@
       this.audio.update(v, splash, run && v.winch && this.input.reel, this.weather.rain, dt);
       this.audio.horn(run && this.input.horn);
       if (this.playing && !this.paused) this.hud.dash(v, dt);
+      // recovery boards left on the trail are picked up after a while
+      if (this.boards && this.boards.length)
+        for (let i = this.boards.length - 1; i >= 0; i--) {
+          const b = this.boards[i];
+          b.t -= dt;
+          if (b.t <= 0) {
+            this.scene.remove(b.m);
+            this.boards.splice(i, 1);
+          }
+        }
       if (isTouch && this.q.shadows) this.renderer.shadowMap.needsUpdate = (this.frameN = (this.frameN || 0) + 1) % 2 === 0;
       this.hudT -= dt;
       if (this.playing && this.hudT <= 0) {

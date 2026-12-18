@@ -1467,11 +1467,17 @@
         C(-8.5, 0, 5, 0.32, 0.95, paintGreen, true),
         C(-9.2, 0, 5.6, 0.32, 0.95, rust, true),
       ];
-      // Khan Bahadar Autos: a whitewashed workshop open to the yard under a big painted board,
-      // a two-post lift inside, tyre stacks, oil drums and a parts rack
+      // Khan Bahadar Autos: a whitewashed workshop open to the yard under a big painted board. Two
+      // bays: a two-post lift on the left, and a clear bay on the right with yellow lines and a pit
+      // cover, where trucks are customized. Tools on a pegboard, a workbench with a vise, shelving
+      // full of stock, a tyre rack, a toolbox cart, a compressor, an engine hoist and work lamps.
       const kbaGreen = 0x1f5c3a,
         kbaWhite = 0xd8d2c2,
-        liftRed = 0xb23a2a;
+        liftRed = 0xb23a2a,
+        yellow = 0xd6b02a,
+        steel = 0x55606a,
+        lamp = { kind: 7 };
+      const LAMP = (x, y, z, sx, sy, sz) => B(x, y, z, sx, sy, sz, 0xfff4dc, false, lamp);
       S.kba = [
         B(11.6, 0, 0, 9.2, 0.06, 12.4, concrete),
         B(16.1, 0, 0, 0.3, 5, 12.6, kbaWhite, true),
@@ -1479,23 +1485,53 @@
         B(11.6, 0, 6.2, 9.2, 5, 0.3, kbaWhite, true),
         B(11.6, 0, -6.4, 9.2, 0.6, 0.12, kbaGreen),
         B(11.6, 0, 6.4, 9.2, 0.6, 0.12, kbaGreen),
+        B(15.94, 0, 0, 0.04, 0.9, 12.3, kbaGreen),
         B(7.1, 4.2, 0, 0.35, 0.8, 12.6, kbaGreen),
         B(11.6, 5, 0, 9.8, 0.25, 13.2, 0x4f5556),
         B(7.15, 5.0, 0, 0.25, 2.5, 9.8, kbaGreen),
         C(7.2, 0, -6.2, 0.18, 5, kbaGreen, true),
         C(7.2, 0, 6.2, 0.18, 5, kbaGreen, true),
-        // two-post lift with its arms
-        B(11.4, 0, -2.1, 0.32, 3.4, 0.32, liftRed, true),
-        B(11.4, 0, 2.1, 0.32, 3.4, 0.32, liftRed, true),
-        B(11.4, 3.3, 0, 0.3, 0.3, 4.5, liftRed),
-        B(11.4, 0.5, -1.4, 1.6, 0.08, 0.16, 0x3a3c3a),
-        B(11.4, 0.5, 1.4, 1.6, 0.08, 0.16, 0x3a3c3a),
-        // workbench and parts rack along the back wall
-        B(15.2, 0, -3.5, 1.2, 0.95, 3.2, 0x5a4a38, true),
-        B(15.5, 0, 3.2, 0.7, 2.6, 3.6, 0x55606a, true),
-        B(15.5, 0.9, 3.2, 0.72, 0.06, 3.62, 0x2d3136),
-        B(15.5, 1.8, 3.2, 0.72, 0.06, 3.62, 0x2d3136),
-        // tyre stacks and drums in the yard
+        C(7.2, 0, 0, 0.14, 4.2, kbaGreen, true),
+        // roof trusses and work lamps under them
+        ...[9.2, 11.6, 14.0].map((x) => B(x, 4.55, 0, 0.12, 0.25, 12.3, 0x3a3c3a)),
+        ...[9.2, 11.6, 14.0].flatMap((x) => [LAMP(x, 4.3, -3.1, 0.22, 0.06, 1.4), LAMP(x, 4.3, 3.1, 0.22, 0.06, 1.4)]),
+        // left bay: two-post lift with its top beam and arms
+        B(11.4, 0, -0.6, 0.34, 3.4, 0.34, liftRed, true),
+        B(11.4, 0, -5.6, 0.34, 3.4, 0.34, liftRed, true),
+        B(11.4, 3.3, -3.1, 0.3, 0.3, 5.3, liftRed),
+        B(10.6, 0.45, -1.2, 1.6, 0.08, 0.16, 0x3a3c3a),
+        B(10.6, 0.45, -5.0, 1.6, 0.08, 0.16, 0x3a3c3a),
+        B(11.4, 0, -3.1, 0.8, 0.12, 0.5, 0x3a3c3a),
+        // right bay: yellow lines and the pit cover
+        B(11.6, 0.06, 0.25, 8.6, 0.012, 0.1, yellow),
+        B(11.6, 0.06, 5.95, 8.6, 0.012, 0.1, yellow),
+        B(11.0, 0.06, 3.1, 4.2, 0.015, 1.3, 0x2c2d2a),
+        B(11.0, 0.065, 2.45, 4.2, 0.012, 0.08, yellow),
+        B(11.0, 0.065, 3.75, 4.2, 0.012, 0.08, yellow),
+        // back wall: pegboard with tools, workbench and vise, shelving with stock
+        B(15.9, 1.1, -3.1, 0.06, 1.3, 3.2, 0x8a6a46),
+        ...[-4.3, -3.8, -3.3, -2.8, -2.3, -1.8].map((z, i) => B(15.84, 1.35 + (i % 2) * 0.35, z, 0.04, 0.45 - (i % 3) * 0.1, 0.06, i % 2 ? 0x8a8e90 : liftRed)),
+        B(15.4, 0, -3.1, 1.0, 0.92, 3.0, 0x5a4a38, true),
+        B(15.35, 0.92, -2.0, 0.3, 0.16, 0.22, steel),
+        B(15.5, 0, -5.4, 0.6, 2.6, 1.3, steel, true),
+        ...[0.62, 1.32, 2.02].flatMap((y) => [B(15.5, y, -5.4, 0.62, 0.05, 1.32, 0x2d3136), B(15.45, y + 0.05, -5.75, 0.36, 0.3, 0.4, 0xb07a3a), B(15.45, y + 0.05, -5.1, 0.3, 0.22, 0.3, 0x2b4f8a)]),
+        // posters high on the back wall of the customize bay
+        B(15.94, 2.9, 1.6, 0.03, 1.0, 1.4, 0xc8641e),
+        B(15.94, 2.9, 3.4, 0.03, 1.0, 1.4, 0x2b4f8a),
+        // tyre rack against the left wall, an engine hoist
+        B(12.6, 0, -5.75, 2.6, 0.08, 0.7, steel),
+        ...[11.6, 12.2, 12.8, 13.4].map((x) => C(x, 0.42, -5.75, 0.4, 0.28, 0x1a1a18, false, 'x')),
+        B(9.0, 0, -5.4, 0.12, 2.3, 0.12, yellow, true),
+        B(9.0, 2.2, -4.9, 0.1, 0.1, 1.1, yellow),
+        B(9.0, 0, -5.4, 1.2, 0.1, 0.12, yellow),
+        // right wall: red toolbox cart, compressor, drums
+        B(12.4, 0, 5.6, 1.1, 1.0, 0.55, liftRed, true),
+        ...[0.25, 0.5, 0.75].map((y) => B(12.4, y, 5.32, 1.0, 0.02, 0.02, 0x9a9c98)),
+        C(9.6, 0.32, 5.6, 0.32, 1.0, 0x2b4f8a, true, 'x'),
+        B(9.6, 0, 5.6, 1.0, 0.1, 0.5, 0x3a3c3a),
+        C(14.6, 0, 5.6, 0.3, 0.9, kbaGreen, true),
+        C(15.3, 0, 5.6, 0.3, 0.9, liftRed, true),
+        // tyre stacks and drums in the yard, a storage container
         C(5.5, 0, -9.5, 0.48, 0.28, 0x1a1a18, true),
         C(5.5, 0.28, -9.5, 0.48, 0.28, 0x1a1a18, false),
         C(5.5, 0.56, -9.5, 0.48, 0.28, 0x1a1a18, false),
@@ -1505,7 +1541,7 @@
         C(8.6, 0, 8.4, 0.32, 0.95, 0x2b4f8a, true),
         C(9.4, 0, 9.0, 0.32, 0.95, kbaGreen, true),
         C(8.2, 0, 9.3, 0.32, 0.95, paintRed, true),
-        B(-9.5, 0, -8.5, 2.2, 2.4, 4.2, 0x8a7a55, true),
+        B(-9.5, 0, -8.5, 2.4, 2.5, 6.0, 0x3d5a3c, true, { kind: 2 }),
       ];
       // Red Rock outpost: an adobe trading post with a porch, a water tank on stilts, a pump and
       // stacked sandstone blocks

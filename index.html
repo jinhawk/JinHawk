@@ -61,7 +61,13 @@
     </div>
   </div>
 
+  <div id="supPop" class="hidden" aria-label="Supplies">
+    <button id="uFuel" class="sup"><svg viewBox="0 0 24 24"><path d="M6 5h8v15H6zM14 8l3 3v6a2 2 0 0 0 2 2"/></svg><span>Fuel can</span><b id="nFuel">0</b></button>
+    <button id="uRepair" class="sup"><svg viewBox="0 0 24 24"><path d="M4 9h16v10H4zM9 9V6h6v3M4 13h16"/></svg><span>Repair kit</span><b id="nRepair">0</b></button>
+    <button id="uBoards" class="sup"><svg viewBox="0 0 24 24"><path d="M5 4h5v16H5zM14 4h5v16h-5zM5 8h5M5 12h5M5 16h5M14 8h5M14 12h5M14 16h5"/></svg><span>Recovery boards</span><b id="nBoards">0</b></button>
+  </div>
   <div id="rbtns">
+    <button id="tSup" class="tg sm" aria-label="Supplies" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 8h16v12H4zM4 8l2-4h12l2 4M10 12h4"/></svg><span>Supplies</span></button>
     <button id="tLight" class="tg sm" aria-pressed="false" aria-label="Lights"><svg viewBox="0 0 24 24"><path d="M11 5a7 7 0 0 0 0 14z"/><path d="M14.5 7.5h6M14.5 12h6M14.5 16.5h6"/></svg><span>Lights</span></button>
     <button id="tCam" class="tg sm" aria-label="Camera view"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>View</span></button>
     <button id="tSwitch" class="tg sm" aria-label="Switch truck"><svg viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></svg><span>Switch</span></button>
@@ -126,6 +132,20 @@
   </div>
 </div>
 
+<div id="custom" class="hidden" aria-label="Customize at Khan Bahadar Autos">
+  <div class="cu-top">
+    <div class="cu-title"><small>Khan Bahadar Autos · Customize</small><h2 id="cuName">Hare 4x4</h2></div>
+    <div class="cu-money"><b id="cuRank">R1</b><span id="cuMoney">$0</span><button id="cuClose" class="btn primary">Done</button></div>
+  </div>
+  <div class="cu-left">
+    <div class="cu-tabs" role="tablist"><button data-g="body" class="on">Body</button><button data-g="chassis">Chassis</button><button data-g="style">Style</button></div>
+    <div id="cuList" class="cu-list"></div>
+  </div>
+  <div id="cuDetail" class="cu-detail"></div>
+  <div id="cuSup" class="cu-sup"></div>
+  <p class="cu-hint">Drag to look around the truck</p>
+</div>
+
 <div id="start">
   <div class="sbox">
     <p class="kicker">Off-road haulage</p>
@@ -153,6 +173,7 @@
 <script src="js/fx.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/menu.js"></script>
+<script src="js/custom.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

@@ -876,7 +876,7 @@
   class HUD {
     constructor() {
       this.el = {};
-      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn', 'compHdg']) this.el[id] = $(id);
+      for (const id of ['vName', 'vCargo', 'fuelBar', 'fuelTxt', 'dmgBar', 'dmgTxt', 'spd', 'gearTxt', 'warn', 'objT', 'objD', 'compStrip', 'compObj', 'toasts', 'action', 'action2', 'gearBtnTxt', 'tAwd', 'tDiff', 'tWinch', 'tReel', 'tAir', 'tLight', 'rankTxt', 'xpBar', 'moneyTxt', 'trial', 'trialT', 'trialM', 'popup', 'speed', 'rpmArc', 'objBar', 'objBarT', 'tHorn', 'compHdg', 'tSup', 'nFuel', 'nRepair', 'nBoards', 'uFuel', 'uRepair', 'uBoards', 'supPop']) this.el[id] = $(id);
       this.cluster = new Dash();
       window.addEventListener('resize', () => (this.compW = 0));
       this.buildCompass();
@@ -935,6 +935,17 @@
       }
       this.pressed(e.tAir, !!v.airDown);
       this.pressed(e.tLight, v.lights);
+      // supplies on board
+      const sup = (v.up && v.up.sup) || [];
+      const cnt = { fuel: 0, repair: 0, boards: 0 };
+      for (const k of sup) cnt[k]++;
+      this.set('nFuel', e.nFuel, String(cnt.fuel));
+      this.set('nRepair', e.nRepair, String(cnt.repair));
+      this.set('nBoards', e.nBoards, String(cnt.boards));
+      e.uFuel.disabled = !cnt.fuel;
+      e.uRepair.disabled = !cnt.repair;
+      e.uBoards.disabled = !cnt.boards;
+      this.pressed(e.tSup, !e.supPop.classList.contains('hidden'));
       e.tReel.classList.toggle('hidden', !v.winch);
       // compass: camYaw is the camera's orbit angle, so it looks the opposite way.
       const fwdX = -Math.sin(camYaw),

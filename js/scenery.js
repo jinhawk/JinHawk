@@ -252,6 +252,83 @@
     return DR.merge(parts);
   }
 
+  // Buildings: surface detail from world position, by kind (see buildStructures). Wood gets boards
+  // with gaps and grain, sheet metal its ribs and rust runs, concrete blotches, cracks and oil
+  // stains, whitewash and adobe patchy dirt, stone its block seams.
+  function structureShader(sh) {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aKind;\nvarying float vKind;\nvarying vec3 vSW;\nvarying vec3 vSN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = aKind;\nvSW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vKind;
+varying vec3 vSW;
+varying vec3 vSN;
+float sHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float sNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(sHash(i), sHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(sHash(i + vec3(0.0, 1.0, 0.0)), sHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(sHash(i + vec3(0.0, 0.0, 1.0)), sHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(sHash(i + vec3(0.0, 1.0, 1.0)), sHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  {
+    vec3 an = abs(vSN);
+    bool top = an.y > 0.6;
+    vec2 uv = top ? vSW.xz : (an.x > an.z ? vSW.zy : vSW.xy);
+    float n1 = sNoise(vSW * 0.9), n2 = sNoise(vSW * 3.7), n3 = sNoise(vSW * 11.0);
+    float k = vKind;
+    float f = 1.0;
+    vec3 tint = vec3(1.0);
+    if (k < 0.5) {
+      // painted metal: soft grime and chipped spots showing dark steel
+      f = 0.9 + 0.12 * n1 - 0.25 * smoothstep(0.72, 0.8, n3) * (0.5 + n1);
+    } else if (k < 1.5) {
+      // boards about 20 cm wide with dark gaps, grain along them, each board its own shade
+      float row = (top ? uv.x : uv.y) / 0.2;
+      float id = floor(row), fr = fract(row);
+      float gap = smoothstep(0.0, 0.07, fr) * smoothstep(1.0, 0.93, fr);
+      float grain = sNoise(vec3((top ? uv.y : uv.x) * 0.7, id * 7.31, fr * 9.0));
+      f = (0.78 + 0.3 * sHash(vec3(id, 3.1, 7.7))) * (0.85 + 0.25 * grain) * (0.5 + 0.5 * gap);
+    } else if (k < 2.5) {
+      // corrugated sheet: ribs every 7.6 cm, rust running down from fixings and seams
+      float rib = 0.5 + 0.5 * sin((top ? uv.y : uv.x) * 82.7);
+      f = 0.8 + 0.24 * rib;
+      float streak = smoothstep(0.55, 0.85, sNoise(vec3((top ? uv.y : uv.x) * 5.0, vSW.y * 0.4, 2.7)));
+      tint = mix(vec3(1.0), vec3(1.25, 0.72, 0.45), streak * 0.7);
+      f *= 0.92 + 0.12 * n1;
+    } else if (k < 3.5) {
+      // concrete: blotches, hairline cracks, oil stains where trucks stand
+      f = 0.82 + 0.2 * n1 + 0.1 * n2;
+      f *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.025, abs(n2 - 0.5))) * step(0.45, n1);
+      if (top) f *= 1.0 - 0.45 * smoothstep(0.62, 0.9, sNoise(vSW * 0.32));
+    } else if (k < 4.5) {
+      // whitewash and adobe: patchy coats, dirt and damp in streaks
+      f = 0.88 + 0.12 * n1 + 0.05 * n3;
+      f *= 1.0 - 0.25 * smoothstep(0.58, 0.9, sNoise(vec3(uv.x * 2.0, vSW.y * 0.25, 5.3)));
+    } else if (k < 5.5) {
+      f = 0.75 + 0.35 * n3;
+    } else if (k > 6.5) {
+      f = 1.0;
+    } else {
+      // dressed stone: blocks 60 x 30 cm with mortar lines
+      vec2 b = uv / vec2(0.6, 0.3);
+      b.x += step(1.0, mod(floor(b.y), 2.0)) * 0.5;
+      vec2 fb = fract(b);
+      float seam = smoothstep(0.0, 0.05, fb.x) * smoothstep(1.0, 0.95, fb.x) * smoothstep(0.0, 0.08, fb.y) * smoothstep(1.0, 0.92, fb.y);
+      f = (0.82 + 0.25 * sHash(vec3(floor(b), 1.3))) * (0.6 + 0.4 * seam) * (0.9 + 0.15 * n2);
+    }
+    diffuseColor.rgb *= f * tint;
+  }`
+      )
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  if (vKind > 6.5) totalEmissiveRadiance += vec3(2.6, 2.4, 2.1);');
+  }
+
   // value-noise based tileable normal map for water ripples
   function waterNormals() {
     const size = 256;
@@ -595,6 +672,7 @@ float fNoise(vec3 x) {
         if (rd < 2.7) p = 0;
         else if (rd < 9) p = Math.min(1, p * 1.4);
         if (a > p || T.trk[k] > 12 || T.H0[k] - T.H[k] > 0.03) continue;
+        if (this.underRoof(x, z)) continue;
         const y = T.height(x, z);
         if (y < W.waterAt(x, z) + 0.05) continue;
         const blades = 4 + ((b * 3) | 0);
@@ -630,6 +708,9 @@ float fNoise(vec3 x) {
       const W = this.W,
         scene = this.scene;
       const parts = [];
+      // surface kind by the part's colour: 0 painted metal, 1 wood, 2 corrugated sheet,
+      // 3 concrete, 4 whitewash and adobe, 5 rubber, 6 stone
+      const KIND = { 0x6f5640: 1, 0x4a3726: 1, 0x5e4330: 1, 0x5a4a38: 1, 0x6c7170: 2, 0x4f5556: 2, 0x6e4630: 2, 0x7d4429: 2, 0x8a877e: 3, 0xcfcbbf: 4, 0xd8d2c2: 4, 0xc9925e: 4, 0x1a1a18: 5, 0x1c1c1a: 5, 0xb87a50: 6, 0xc0845a: 6, 0xad714a: 6, 0x8a7a55: 1, 0x6b4a33: 1 };
       const v = new THREE.Vector3(),
         q = new THREE.Quaternion(),
         s = new THREE.Vector3(1, 1, 1);
@@ -655,10 +736,22 @@ float fNoise(vec3 x) {
           if (p.axis === 'y' && l.tower) y = W.T.height(l.x + p.x, l.z + p.z) + p.h / 2 - 0.3;
           v.set(l.x + p.x, y, l.z + p.z);
           const sh = 0.9 + DR.hash2((p.x * 10) | 0, (p.z * 10) | 0) * 0.2;
-          parts.push({ geo, m: new THREE.Matrix4().compose(v.clone(), q.clone(), s), color: DR.col(p.col).multiplyScalar(sh) });
+          parts.push({ geo, m: new THREE.Matrix4().compose(v.clone(), q.clone(), s), color: DR.col(p.col).multiplyScalar(sh), kind: p.kind !== undefined ? p.kind : KIND[p.col] || 0 });
         }
       }
-      const mesh = new THREE.Mesh(DR.merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      const merged = DR.merge(parts);
+      // the kind of every vertex, in the order DR.merge laid the parts out
+      const kinds = new Float32Array(merged.attributes.position.count);
+      let o = 0;
+      for (const pt of parts) {
+        const n = pt.geo.attributes.position.count;
+        kinds.fill(pt.kind, o, o + n);
+        o += n;
+      }
+      merged.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
+      const smat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      smat.onBeforeCompile = structureShader;
+      const mesh = new THREE.Mesh(merged, smat);
       mesh.castShadow = mesh.receiveShadow = this.q.shadows;
       scene.add(mesh);
       // signs
@@ -925,6 +1018,37 @@ float fNoise(vec3 x) {
         this.pondMesh.receiveShadow = this.q.shadows;
         this.scene.add(this.pondMesh);
       }
+    }
+
+    // no grass growing through floors: the footprints of buildings with a floor slab or walls
+    underRoof(x, z) {
+      if (!this.roofs) {
+        this.roofs = [];
+        for (const st of this.W.structs) {
+          const l = st.loc;
+          for (const p of st.parts)
+            if (p.k === 'box' && !p.rx && !p.rz && ((p.sy < 0.1 && p.sx * p.sz > 20) || (p.coll && p.sy > 2)))
+              this.roofs.push([l.x + p.x - p.sx / 2 - 0.3, l.x + p.x + p.sx / 2 + 0.3, l.z + p.z - p.sz / 2 - 0.3, l.z + p.z + p.sz / 2 + 0.3]);
+        }
+      }
+      for (const r of this.roofs) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return true;
+      return false;
+    }
+    // Work lamps in Khan Bahadar Autos, lit while a truck is being customized in the bay
+    garageLights(on) {
+      const k = this.W.loc.kba;
+      if (!k) return;
+      if (!this.gLights) {
+        this.gLights = [];
+        for (const [x, z, i] of [[9.4, 3.1, 70], [13.6, 3.1, 70], [11.6, -3.1, 35], [5.5, 3.0, 40]]) {
+          const L = new THREE.PointLight(0xfff0d8, i, 16, 1.6);
+          L.position.set(k.x + x, k.y + 4.1, k.z + z);
+          L.visible = false;
+          this.scene.add(L);
+          this.gLights.push(L);
+        }
+      }
+      for (const L of this.gLights) L.visible = on;
     }
 
     // per-frame: LOD, culling, grass streaming, sun follow, water flow
