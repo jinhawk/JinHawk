@@ -493,6 +493,7 @@
       await frame();
       this.scenery = new DR.Scenery(W, this.renderer, this.scene, this.q);
       this.scenery.build();
+      this.people = new DR.People(this.scene, W);
       this.progress((steps.length + 2) / total, 'Drawing the map');
       await frame();
       this.maps = new DR.Maps(W);
@@ -1977,6 +1978,7 @@
       }
       this.rope.update(v, this.hintAnchor, this.t);
       this.strap.update(this.fleet);
+      this.people.update(dt, this.t, this.camera, this.fleet, v);
       // the driver's view hears the cab; the wide view sits further from the truck
       this.audio.interior = this.cam.mode === 1;
       this.audio.extGain = CAM_VIEWS[this.cam.view].id === 'wide' ? 0.8 : CAM_VIEWS[this.cam.view].id === 'close' ? 1.08 : 1;
